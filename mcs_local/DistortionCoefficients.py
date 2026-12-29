@@ -1,0 +1,800 @@
+# Copied verbatim from the summit version; do not edit the algorithms here.
+# Source: pfs_utils/7.4.51/python/pfs/utils/coordinates/DistortionCoefficients.py
+import os
+import logging
+import numpy as np
+from scipy import interpolate as ipol
+
+
+# --- pfs_utils/7.4.51/python/pfs/utils/coordinates/DistortionCoefficients.py:58-128
+mypath = os.path.dirname(os.path.abspath(__file__))+'/'
+
+# MCS pixel scale: 3.2um/pixel
+mcspixel = 3.2e-3
+mcspixel_asrd = 3.1e-3
+
+# Distortion Center of Temporary MCS on PFI coordinates
+# distc_x_asrd=-15.5764 -(-1.568) ; distc_y_asrd = -2.62071 -(1.251)
+distc_x_asrd = -15.5764
+distc_y_asrd = -2.62071
+
+# AG camera parameters
+# AG pixel scale : 13um/pixel
+agpixel = 1.3e-2
+# 241.292 is the center of CCD
+# 241.314 is the center of half region of CCD.
+agcent = 241.314 #241.292  # mm
+# AG centre position and rotation (measured in Nov 2021) -- update as of Sep 2026
+# dy[mm] dx[mm] dt[deg] for each camera in PFI coordinates
+
+agcent_off = [[ 0.015,  0.540, 0.2066320], [-0.155,  0.179, 0.391505],
+              [-0.357, -0.305, 0.2755336], [ 0.305, -0.219, 0.416894],
+              [ 0.237, -0.082, 0.0318001], [ 0.269,  0.178, 0.276977]]
+
+
+# PFI InR offset from the telescope telescope
+inr_pfi = -90  # deg
+inr_min = -180  # deg
+inr_max = +180  # deg
+pfi_offx = -1.855  # mm
+pfi_offy = -0.998  # mm
+pfi_offrot = 0.765507  # deg
+pfi_diffscale = 0.999232042
+
+# correction in the Sep 2022 run
+# shift: (x, y) = (-0.09, 0.01) mm on the pfi plane
+# rotation: 0.08+0.03+0.01  deg
+# Here, the measured value is written with the same sign.
+# Additional correction in the Apr 2023 run
+# shift: (x, y) = (-0.025, 0.02) mm on the pfi plane
+# Here, the measured value is written with the same sign.
+# 2024.03 add more rotation offset
+# Here, the measured value (by AG this time) is written with the opposite sign.
+# correction after the Jun 2025 run
+# shift: (x, y) = (+0.005, 0)  mm on the telescope plane
+# rotation: -0.001  deg
+# correction after the September 2025 run
+# It turned out measurement in June 2025 was wrong.
+# Shift was (x, y) = (-0.006, 0)  mm on the telescope plane
+# November 2026 run
+# Shift was (x, y ) = (0, +0.02) mm on the telescope plane
+# Rotation was +15 arcsec
+# Here, the measured value is written with the same sign.
+# After testing with offset it turned out that the sign is wrong.
+# In addition, 
+# another +0.01 deg rotation and 
+# (0, 0.012) mm shift on telescope plane were observed and added with the opposite sign
+inr_tel_offset = 0.124 + 15./3600. -0.01 # deg (0.08 + 0.03 + 0.01 + 0.005 -0.001) 
+# This is applied on PFI plane (before tel->pfi rotation)
+tel_x_offset = -0.006 + 0.0  # + 0.006  mm
+## change sign +0.02 -> -0.02
+tel_y_offset = 0. - 0.02 -0.012
+# This is applied on PFI plane (after tel->pfi rotation)
+# 2026.11 update shift after incident
+pfi_x_offset = -0.115  # -0.09 -0.025 mm
+pfi_y_offset = 0.03   # 0.01 + 0.02 + 0 mm
+
+# Wavelength used in AG
+wl_ag = 0.62
+
+
+# --- pfs_utils/7.4.51/python/pfs/utils/coordinates/DistortionCoefficients.py:129-817
+class Coeff:
+    """Distortion Coefficients and Methods
+
+    Parameters
+    ----------
+    mode : `str`
+        Coordinate transportation mode. Availables are
+        sky_pfi : sky to F3C (Kawanomoto's ver)
+        sky_pfi_old : sky to F3C (Moritani's ver)
+        sky_pfi_hsc : sky to hsc focal plane
+        sky_mcs : sky to MCS
+        pfi_sky : F3C to sky
+        pfi_mcs : F3C to MCS
+        pfi_mcs_wofe : F3C to MCS w/o the field element
+        mcs_pfi : MCS to F3C
+        mcs_pfi_wofe : MCS to F3C w/o the field element
+    """
+
+    def __init__(self, mode):
+
+        # Differential pattern
+        # x : dx = c0*x*y or = c0*x*x + c1*y*y + c2*x*y +c3*x^3*y^3+c4
+        """
+        dic_cx = {"sky_pfi_old": [-0.0017327476322776293,
+                              -   0.00035441489584601635,
+                                  0.09508424178479086,
+                                  0.25940659835632474,
+                                  0.00031404409450775506],
+        """
+        dic_cx = {"sky_pfi_old": [0.,
+                                  0.,
+                                  0.,
+                                  0.,
+                                  0.],
+                  "sky_pfi_hsc": [-0.0019537856994430326,
+                                  -0.0003633426407904909,
+                                  0.09744667192075979,
+                                  0.2676659451936487,
+                                  0.0003463495414575713],
+                  "pfi_sky": np.nan,
+                  "pfi_mcs": [-3.803415379857743e-10,
+                              -1.242550157492245e-10,
+                              -1.4789849377620123e-09,
+                              1.3074411474901438e-18,
+                              7.398678492518167e-06],
+                  "pfi_mcs_wofe": np.nan,
+                  "mcs_pfi": [-1.1700047234309595e-05,
+                              -2.392062531716983e-06,
+                              0.0006422692238954877,
+                              7.987925712881243e-08,
+                              0.000313912344805486],
+                  "mcs_pfi_wofe": [-1.1708420586425107e-05,
+                                   -2.38300051844927e-06,
+                                   0.0006432312579453259,
+                                   7.960541263988616e-08,
+                                   0.0003132127638028303],
+                  "mcs_pfi_asrd": []}
+        # ADC diff
+        dic_cx2 = {"sky_pfi_old": [-3.584787066577977e-05,
+                                   -3.5799605301681134e-05,
+                                   0.03659745888281277,
+                                   0.16051286109719687,
+                                   2.247351405551246e-05],
+                   "sky_pfi_hsc": [-3.6093014110703635e-05,
+                                   -3.5711582686051736e-05,
+                                   0.036725289727567695,
+                                   0.16118982538765803,
+                                   2.2543088456011478e-05],
+                   "pfi_sky": [],
+                   "pfi_mcs": [-2.4899491113979943e-11,
+                               -1.778441766247285e-11,
+                               2.8833885926174088e-09,
+                               -2.2080960521984518e-18,
+                               5.921418946211664e-07],
+                   "pfi_mcs_wofe": np.nan,
+                   "mcs_pfi": [-2.4124629770100625e-07,
+                               -2.414388469053491e-07,
+                               0.00024720479272183967,
+                               4.9442381536775584e-08,
+                               2.244197954251821e-05],
+                   "mcs_pfi_wofe": [-3.219708114471702e-07,
+                                    -2.428020741979396e-07,
+                                    1.1*0.0002491242718225472,
+                                    5.037758838480642e-08,
+                                    2.4243867461498993e-05],
+                   "mcs_pfi_asrd": []}
+        # y : dy = c0*x^2 + c1*y^2 + c2*y^4 + c3*x^2*y^2 + c4
+        """
+        dic_cy = {"sky_pfi_old [0.041746387732980325,
+                              0.01608173945524268,
+                              0.12094239424626228,
+                              0.07654433799914458,
+                              0.09301814497785414,
+                              -0.027067648260184846],
+        """
+        dic_cy = {"sky_pfi_old": [0.,
+                                  0.,
+                                  0.,
+                                  0.,
+                                  0.,
+                                  0.],
+                  "sky_pfi_hsc": [0.04173443438068433,
+                                  0.01619031569246855,
+                                  0.12274785098042126,
+                                  0.07863042407051903,
+                                  0.09526105421465705,
+                                  -0.027426594145212868],
+                  "pfi_sky": [],
+                  "pfi_mcs": [-1.6388064512086219e-09,
+                              9.103026627957999e-15,
+                              -4.256053569982049e-09,
+                              4.3141135569462175e-14,
+                              5.135716437956087e-14,
+                              5.564416989761432e-05],
+                  "pfi_mcs_wofe": [],
+                  "mcs_pfi": [0.00028201389900424996,
+                              7.325933341912196e-07,
+                              0.000817008523730211,
+                              3.488785431966954e-06,
+                              4.24138148573218e-06,
+                              -0.027067261140898205],
+                  "mcs_pfi_wofe": [0.0002830462227831256,
+                                   7.280407331455539e-07,
+                                   0.0008204841449211456,
+                                   3.457009571551328e-06,
+                                   4.215526845313614e-06,
+                                   -0.02704375829046644],
+                  "mcs_pfi_asrd": []}
+        # ADC differential pattern
+        dic_cy2 = {"sky_pfi_old": [0.03623304902406039,
+                                   0.0175673111666987,
+                                   0.06285186439429795,
+                                   0.05423970484228492,
+                                   0.07287287217681873,
+                                   -0.017282746333435548],
+                   "sky_pfi_hsc": [0.036348008722863305,
+                                   0.017639216366374662,
+                                   0.06305057726030829,
+                                   0.05447186091101391,
+                                   0.07318081631882754,
+                                   -0.01734138863579538],
+                   "pfi_sky": [],
+                   "pfi_mcs": [2.554808743825899e-09,
+                               -1.6457667382905435e-14,
+                               7.193759108156046e-09,
+                               -7.315204126820892e-14,
+                               -9.10019247701946e-14,
+                               -8.973422557327273e-05],
+                   "pfi_mcs_wofe": [],
+                   "mcs_pfi": [0.0002447633276481989,
+                               8.005351813232036e-07,
+                               0.00042454305093323744,
+                               2.473384758171295e-06,
+                               3.324026612698092e-06,
+                               -0.017282281242905196],
+                   "mcs_pfi_wofe": [1.1*0.0002468250920671912,
+                                    8.156925097149555e-07,
+                                    1.1*0.00042927311964389167,
+                                    2.4798055201049686e-06,
+                                    3.3884450932813327e-06,
+                                    -0.017404771609892535],
+                   "mcs_pfi_asrd": []}
+        # Whether to skip use offset base
+        skip1_off = {"sky_pfi_old": False,
+                     "sky_pfi_hsc": False,
+                     "pfi_sky": False,
+                     "pfi_mcs": False,
+                     "pfi_mcs_wofe": True,
+                     "mcs_pfi": False,
+                     "mcs_pfi_wofe": False,
+                     "mcs_pfi_asrd": False}
+        # Whether to skip use differential pattern
+        skip2_off = {"sky_pfi_old": False,
+                     "sky_pfi_hsc": False,
+                     "pfi_sky": True,
+                     "pfi_mcs": False,
+                     "pfi_mcs_wofe": True,
+                     "mcs_pfi": False,
+                     "mcs_pfi_wofe": False,
+                     "mcs_pfi_asrd": True}
+        # Whether to execute offset base 2
+        do_off2 = {"sky_pfi_old": False,
+                   "sky_pfi_hsc": False,
+                   "pfi_sky": False,
+                   "pfi_mcs": False,
+                   "pfi_mcs_wofe": False,
+                   "mcs_pfi": True,
+                   "mcs_pfi_wofe": True,
+                   "mcs_pfi_asrd": False}
+
+        # y : slope cy5(z) * y
+        dic_slp = {"sky_pfi_old": [0.,
+                                   -0.00011423970952475685,
+                                   0.00013767881534632514],
+                   "sky_pfi_hsc": [0.,
+                                   -0.00015428320350572582,
+                                   -7.358026105602118e-05],
+                   "pfi_sky": [],
+                   "pfi_mcs": [],
+                   "pfi_mcs_wofe": [],
+                   "mcs_pfi": [0.,
+                               9.048282335676767e-06,
+                               -1.1893652243911522e-05],
+                   "mcs_pfi_wofe": [0.,
+                                    -3.717227234445596e-05,
+                                    -1.2506301957697883e-05],
+                   "mcs_pfi_asrd": []}
+
+        # Scaling factor of difference
+        dic_dsc = {"sky_pfi_old": [-0.07532961367738047,
+                                   -15.905990388393876,
+                                   -0.06990604717680293,
+                                   -17.095242283006968],
+                   "sky_pfi_hsc": [-0.06754143189515537,
+                                   -17.673531175920985,
+                                   -0.060597493431458524,
+                                   -19.63260277208938],
+                   "pfi_sky": [],
+                   "pfi_mcs": [-0.31313751818329066,
+                               -4.2648692387414116,
+                               0.14923479607779552,
+                               7.160124962641096],
+                   "pfi_mcs_wofe": [],
+                   "mcs_pfi": [-0.07532961367738047,
+                               -15.905990388393876,
+                               -0.06990604717680293,
+                               -17.095242283006968],
+                   "mcs_pfi_wofe": [-0.07526314764972708,
+                                    -15.919527343063823,
+                                    -0.06975537122267313,
+                                    -17.130921960367584],
+                   "mcs_pfi_asrd": []}
+
+        # Scaling factor w.r.t radius
+        # mcs_pfi_asrd :
+        # scale factor + distortion (3rd order from distotion center)
+        dic_rsc = {"sky_pfi_old": [319.88636084359314,
+                                   15.416834272793494,
+                                   2.688157915137708,
+                                   4.028757396154106],
+                   "sky_pfi_hsc": [319.91928151401225,
+                                   15.432336769183166,
+                                   2.711106670089066,
+                                   4.009570559486747],
+                   "pfi_sky": [0.003126041437325755,
+                               -1.4582612651458824e-09,
+                               -1.2674580781874949e-15,
+                               -1.1943114562699083e-20],
+                   "pfi_mcs": [0.0380323375150029,
+                               -1.759579156066903e-08,
+                               -1.5796484298836056e-14,
+                               -1.5449737416030818e-19],
+                   "pfi_mcs_wofe": [0.038019509493361525,
+                                    -1.7569114332967838e-08,
+                                    -1.5633186312477447e-14,
+                                    -1.5136575959136838e-19],
+                   "mcs_pfi": [26.29282427147882,
+                               0.00849357480319668,
+                               9.962945899388842e-06,
+                               1.0586816061308735e-07],
+                   "mcs_pfi_wofe": [26.301766037195193,
+                                    0.008484216901138097,
+                                    1.0150811666775894e-05,
+                                    1.0290642807331274e-07],
+                   "mcs_pfi_asrd": [24.68498072,
+                                    -0.0287145,
+                                    0.001562543,
+                                    -1.58048E-05,
+                                    -4.11313E-08]}
+
+        self.mode = mode
+        if (mode != 'sky_pfi') and mode != 'sky_pfi_ag':
+            self.cx = dic_cx[mode]
+            self.cy = dic_cy[mode]
+            self.cx2 = dic_cx2[mode]
+            self.cy2 = dic_cy2[mode]
+            self.skip1_off = skip1_off[mode]
+            self.skip2_off = skip2_off[mode]
+            self.do_off2 = do_off2[mode]
+            self.slp = dic_slp[mode]
+            self.dsc = dic_dsc[mode]
+            self.rsc = dic_rsc[mode]
+
+    def dev_pattern_x(self, x, y, adc=False):
+        """Calc patterned deviation in x-axis
+
+        Parameters
+        ----------
+        x : float
+            position in x-axis
+        y : float
+            position in y-axis
+        Returns
+        -------
+        dx : float
+            deviation in x-axis
+        """
+
+        if adc:
+            ccx = self.cx2
+        else:
+            ccx = self.cx
+
+        dx = (ccx[0]*x*x +
+              ccx[1]*y*y +
+              ccx[2]*x*y +
+              ccx[3]*x*x*x*y*y*y +
+              ccx[4])
+
+        return dx
+
+    def dev_pattern_y(self, x, y, adc=False):
+        """Calc patterned deviation in y-axis
+
+        Parameters
+        ----------
+        x : float
+            position in x-axis
+        y : float
+            position in y-axis
+        Returns
+        -------
+        dy : float
+            deviation in x-axis
+        """
+
+        if adc:
+            ccy = self.cy2
+        else:
+            ccy = self.cy
+
+        dy = (ccy[0]*x*x +
+              ccy[1]*np.power(x, 4.) +
+              ccy[2]*y*y +
+              ccy[3]*np.power(y, 4.) +
+              ccy[4]*x*x*y*y +
+              ccy[5])
+
+        return dy
+
+    def diff_coeff(self, za, za0=60.):
+        """Calculate coefficients of displacement at a given zenith angle
+
+        Parameters
+        ----------
+        za : `float`
+            Zenith angle in degree.
+        za0 : `float`, optional
+            Zenith angle in degree where Coeff is unity. Default is 60.
+
+        Returns
+        -------
+        coeffx: `float`
+            Coefficient in x-axis.
+        coeffy: `float`
+            Coefficient in y-axis.
+        """
+
+        za = np.deg2rad(za)
+        za0 = np.deg2rad(za0)
+        coeffx = self.dsc[0]*(self.dsc[1]*np.sin(za) + (1-np.cos(za)))
+        coeffy = self.dsc[2]*(self.dsc[3]*np.sin(za) + (1-np.cos(za)))
+        coeffx0 = self.dsc[0]*(self.dsc[1]*np.sin(za0) + (1-np.cos(za0)))
+        coeffy0 = self.dsc[2]*(self.dsc[3]*np.sin(za0) + (1-np.cos(za0)))
+
+        coeffx /= coeffx0
+        coeffy /= coeffy0
+
+        return coeffx, coeffy
+
+    def offset_base(self, xyin):
+        """Derive Displacement at the zenith
+
+        Parameters
+        ----------
+        xyin : `np.ndarray`, (N, 2)
+            Input coordinates.
+            Unit is degree for sky, mm for PFI, and pixel for MCS.
+
+        Returns
+        -------
+        offsetx : `np.ndarray`, (N, 1)
+            Displacement in x-axis.
+        offsety : `np.ndarray`, (N, 1)
+            Displacement in y-axis.
+        """
+
+        if self.skip1_off:
+            logging.info("------ Skipped.")
+            offsetx = offsety = np.zeros(xyin.shape[1])
+        else:
+            # sky-x sky-y off-x off-y
+            dfile = mypath+"data/offset_base_"+self.mode+".dat"
+            IpolD = np.loadtxt(dfile).T
+            IpolD = IpolD[:, ~np.any(IpolD == -99999., axis=0)]
+
+            x_itrp = ipol.SmoothBivariateSpline(IpolD[0, :], IpolD[1, :],
+                                                IpolD[2, :], kx=5, ky=5, s=1.)
+            y_itrp = ipol.SmoothBivariateSpline(IpolD[0, :], IpolD[1, :],
+                                                IpolD[3, :], kx=5, ky=5, s=1.)
+
+            logging.info("Interpolated the base offset")
+
+            offsetx = np.array([x_itrp.ev(i, j) for i, j in zip(*xyin)])
+            offsety = np.array([y_itrp.ev(i, j) for i, j in zip(*xyin)])
+
+            if self.do_off2:
+                # ADC=0
+                dfile2 = mypath+"data/offset2_base_"+self.mode+"_map.dat"
+                IpolD2 = np.loadtxt(dfile2).T
+                IpolD2 = IpolD2[:, ~np.any(IpolD2 == -99999., axis=0)]
+
+                x_itrp2 = ipol.SmoothBivariateSpline(IpolD2[0, :], IpolD2[1, :],
+                                                     IpolD2[2, :], kx=5, ky=5, s=1)
+                y_itrp2 = ipol.SmoothBivariateSpline(IpolD2[0, :], IpolD2[1, :],
+                                                     IpolD2[3, :], kx=5, ky=5, s=1)
+
+            logging.info("Interpolated the base offset")
+
+            if self.do_off2:
+                offsetx = np.array([x_itrp.ev(i, j)+x_itrp2.ev(i, j)
+                                    for i, j in zip(*xyin)])
+                offsety = np.array([y_itrp.ev(i, j)+y_itrp2.ev(i, j)
+                                    for i, j in zip(*xyin)])
+                rin = np.array([np.sqrt(i*i+j*j) for i, j in zip(*xyin)])
+                # print(rin)
+                # Out of Grid
+                offsetx[rin > 9.46] = 0.
+                offsety[rin > 9.46] = 0.
+            else:
+                offsetx = np.array([x_itrp.ev(i, j) for i, j in zip(*xyin)])
+                offsety = np.array([y_itrp.ev(i, j) for i, j in zip(*xyin)])
+
+        return offsetx, offsety
+
+    def scaling_factor(self, xyin):
+        """Derive axi-symmetric scaling factor
+            It consifts of polynomial component and additional component
+            by interpolation.
+
+        Parameters
+        ----------
+        xyin : `np.ndarray`, (N, 2)
+            Input coordinates.
+            Unit is degree for sky, mm for PFI, and pixel for MCS.
+
+        Returns
+        -------
+        scale : `float`
+            Scaling factor.
+        """
+
+        dist = [np.sqrt(i*i+j*j) for i, j in zip(*xyin)]
+
+        # at ASRD
+        if self.mode == 'mcs_pfi_asrd':
+            dist1 = [np.sqrt((i * self.rsc[0] - distc_x_asrd) *
+                             (i * self.rsc[0] - distc_x_asrd) +
+                             (j * self.rsc[0] - distc_y_asrd) *
+                             (j * self.rsc[0] - distc_y_asrd))
+                     for i, j in zip(*xyin)]
+            scale = [r * self.rsc[0] - (self.rsc[1] +
+                                        self.rsc[2] * s +
+                                        self.rsc[3] * s * s +
+                                        self.rsc[4] * np.power(s, 3.))
+                     for r, s in zip(dist, dist1)]
+
+        # at the Summit
+        else:
+            # scale1 : r-function
+            # scale2 : interpolation
+            scale1 = [self.scaling_factor_rfunc(r) for r in dist]
+
+            if self.mode == 'pfi_mcs_wofe':
+                scale2 = np.zeros(len(scale1))
+            else:
+                # Derive Interpolation function
+                sc_intf = self.scaling_factor_inter()
+                scale2 = ipol.splev(dist, sc_intf)
+
+            scale = np.array([x+y for x, y in zip(scale1, scale2)])
+
+        return scale
+
+    # Scaling Factor: function of r
+    def scaling_factor_rfunc(self, r):
+        """Calculate polynomial component of the scaling factor
+
+        Parameters
+        ----------
+        r : `float`
+            Distance from the coordinate center
+
+        Returns
+        -------
+        sf : `float`
+            Scaling factor (polynomial component)
+        """
+
+        sf = (self.rsc[0]*r +
+              self.rsc[1]*np.power(r, 3.) +
+              self.rsc[2]*np.power(r, 5.) +
+              self.rsc[3]*np.power(r, 7.))
+
+        return sf
+
+    def scaling_factor_inter(self):
+        """Calculate additional component of the scaling factor
+            Using interpolation
+
+        Parameters
+        ----------
+
+        Returns
+        -------
+        r_itrp : `float`
+            Scaling factor (additional component)
+        """
+
+        dfile = mypath+"data/scale_interp_"+self.mode+".dat"
+        IpolD = np.loadtxt(dfile)
+
+        r_itrp = ipol.splrep(IpolD[:, 0], IpolD[:, 1], s=1)
+
+        return r_itrp
+
+
+    def extra_distortion(self, za, inr, x, y):
+        """
+        Analysis of MCS image with cobra Home position at different EL/InR in 2025.09
+        revealed a distortion pattern.
+        Distortion is described as displacement from EL=90, as dev_[xy]_pattern, and
+        its scale is fit with 2-order polynomial (setting 0 at EL=90).
+        
+        Parameters
+        
+        za : `float`
+            zenith andle [deg]
+        inr : `float`
+            rotator andle [deg]
+        x : `float`
+            x position on the telescope plane [mm]
+        y : `float`
+            y position on the telescope plane [mm]
+        ----------
+        Returns
+        extra_distortion_x : `float`
+            distortion in x axis on the telescope plane [mm]
+        extra_distortion_y : `float`
+            distortion in y axis on the telescope plane [mm]
+        -------
+        """
+
+        factor = -1.
+
+
+        # Coefficient of the distortion pattern as 7-order polynomial.
+        # Here, displacement between EL=30 and EL=90 is used
+        # 2026.11 3-order seems enough.
+        # mcs_pfi
+        if self.mode=="mcs_pfi":
+            # The scale of displacement, by setting 0 at EL=90, and ~1 at EL=30
+            # simply scale to 1 at EL=30, and 0 at EL=90
+            factor_el = (1-np.cos(np.deg2rad(za)))/(1-np.cos(np.deg2rad(60.)))
+            coeffs_matrix_x = np.array([[-8.64876034e-04,  1.91723674e-06,  6.47863379e-08, -9.01172192e-11],
+                                        [ 2.19384955e-05,  2.98538773e-06, -6.66810075e-10, -3.60866817e-11],
+                                        [ 2.66839966e-08,  1.68356914e-10, -5.74878705e-12,  2.60791773e-14],
+                                        [ 9.21260407e-11, -1.52866960e-11,  1.00452418e-13,  5.94402406e-16]])
+            coeffs_matrix_y = np.array([[-3.41974219e-02,  1.84498397e-05,  2.91919428e-06,  6.48171735e-10],
+                                        [-8.05798910e-06, -1.07550270e-06,  4.51475408e-10,  3.30567983e-11],
+                                        [ 7.68609659e-07,  3.38944109e-10, -2.62787293e-11,  2.96756877e-14],
+                                        [ 4.58774771e-10,  3.59087047e-11, -2.55778118e-14, -7.74530315e-16]])
+        # sky_pfi
+        elif self.mode=="sky_pfi":
+            factor_el = 1
+            coeffs_matrix_x = np.array([[ 3.66432772e-03,  1.04030663e-04,  1.96502811e-07, -3.44806760e-09],
+                                        [-5.40817601e-05, -8.93289885e-08,  3.17347339e-09, -1.57291503e-12],
+                                        [-5.55899731e-07, -3.36423620e-09,  3.47701161e-12,  8.09968744e-14],
+                                        [ 4.53576853e-10, -2.00311538e-11, -8.69104423e-14,  1.35780059e-15]])
+            coeffs_matrix_y = np.array([[-2.14650122e-02, -5.46416499e-05,  1.18638920e-06,  6.09118003e-09],
+                                        [-9.51145472e-05, -3.55261544e-07,  6.45687147e-09,  2.07818434e-11],
+                                        [ 1.03737194e-06,  5.43114546e-09,  9.87875133e-12, -1.83314400e-13],
+                                        [ 5.19231666e-09,  6.59365895e-12, -9.10227876e-14, -1.25816241e-15]])
+        else:
+            coeffs_matrix_x = 0.
+            coeffs_matrix_y = 0.
+
+
+        extra_distortion_x = np.polynomial.polynomial.polyval2d(x, y, coeffs_matrix_x)
+        extra_distortion_y = np.polynomial.polynomial.polyval2d(x, y, coeffs_matrix_y)
+
+        logging.info("Extra distortion: factor %s for za=%s", factor_el*factor, za)
+        logging.debug(extra_distortion_x)
+        extra_distortion_x = extra_distortion_x*factor_el*factor
+        extra_distortion_y = extra_distortion_y*factor_el*factor
+
+
+        if self.mode=="mcs_pfi":
+            # residual: slope
+            coeffs2_matrix_x, coeffs2_matrix_y = self.extra_slope_coeff(za)
+            extra_distortion2_x = np.polynomial.polynomial.polyval2d(x, y, coeffs2_matrix_x)
+            extra_distortion2_y = np.polynomial.polynomial.polyval2d(x, y, coeffs2_matrix_y)
+
+            # slope doesn't seem to need as of 2026 Nov:
+            extra_distortion_x = extra_distortion_x - extra_distortion2_x*0
+            extra_distortion_y = extra_distortion_y - extra_distortion2_y*0
+
+            # Median of shift
+            c_shiftx = np.array([3.79884335e-06, -2.30644058e-03, 3.41109380e-02])
+            c_shifty = np.array([-0.0004211, 0.02007317 , -0.00750677])
+        
+            extra_shift_x = np.poly1d(c_shiftx)(za)
+            extra_shift_y = np.poly1d(c_shifty)(za)
+        
+                                                         
+            extra_distortion_x = extra_distortion_x + extra_shift_x
+            extra_distortion_y = extra_distortion_y + extra_shift_y
+
+        # to make model
+        #extra_distortion_x = extra_distortion_x*0.
+        #extra_distortion_y = extra_distortion_y*0.
+
+        return extra_distortion_x , extra_distortion_y
+
+
+    def extra_slope_coeff(self, za):
+
+        # set 0 for 0-th order term za=0
+        cx0_fit=np.array([-2.40365363e-09,  2.72824666e-07, -8.63751144e-06,  6.07386917e-05, 0.00000000e+00])
+        cx1_fit=np.array([ 2.51604774e-13,  4.30360835e-10, -7.37905946e-08,  3.25271321e-06, 0.00000000e+00])
+        cx2_fit=np.array([-3.77114414e-12, -1.19072287e-09,  1.99819961e-07, -6.83260078e-06, 0.00000000e+00])
+        cx3_fit=np.array([ 4.02052622e-13, -5.18022803e-11,  2.08593756e-09, -2.62830043e-08, 0.00000000e+00])
+        cy0_fit=np.array([-6.57258003e-09,  8.04261491e-07, -2.80607731e-05, -1.65072557e-04, 0.00000000e+00])
+        cy1_fit=np.array([ 1.12030711e-11, -1.33698541e-09,  8.02866932e-08, -2.17346297e-06, 0.00000000e+00])
+        cy2_fit=np.array([ 5.11986087e-11, -6.44167819e-09,  2.78133733e-07, -3.95248671e-06, 0.00000000e+00])
+        cy3_fit=np.array([ 2.71828312e-14, -3.52007830e-13, -1.82790694e-10,  6.57522552e-09, 0.00000000e+00])
+
+        coeffs2_matrix_x = np.array([[np.poly1d(cx0_fit)(za), np.poly1d(cx1_fit)(za)],
+                                     [np.poly1d(cx2_fit)(za), np.poly1d(cx3_fit)(za)]])
+
+        coeffs2_matrix_y = np.array([[np.poly1d(cy0_fit)(za), np.poly1d(cy1_fit)(za)],
+                                     [np.poly1d(cy2_fit)(za), np.poly1d(cy3_fit)(za)]])
+        return coeffs2_matrix_x, coeffs2_matrix_y
+
+        
+    # Fixed to zenith
+    def extra_distortion2(self, x, y):
+
+        # scale
+        # run 31
+        xx =  1/(1-0.00315038)*x
+        yy =  1/(1-0.00315038)*y
+
+        # shift
+        # run 31
+        shift_x = 0.21422365842705426 
+        shift_y = -0.007146058350361273
+
+        xx = xx - shift_x
+        yy = yy - shift_y
+
+
+        # pattern
+        # Run 31
+        ccx = np.array([[-1.23770584e-02,  4.66226183e-04], 
+                        [-6.53781314e-05, -1.06531710e-06]])
+        ccy = np.array([[-3.22910568e-03,  4.91616846e-05],
+                        [-3.43154871e-04, -1.42399072e-08]])
+        
+        slx = np.polynomial.polynomial.polyval2d(xx, yy , ccx)
+        sly = np.polynomial.polynomial.polyval2d(xx, yy , ccy)
+        xx = xx  - slx
+        yy = yy  - sly
+
+        ccx = np.array([[ 1.56022698e-03,  1.38641699e-04, -3.45523565e-07, -3.04629432e-09],
+                        [ 5.19807358e-05,  1.76356692e-09,  1.43332289e-09, -6.24853899e-13],
+                        [ 3.41740387e-07, -3.99062246e-09,  2.46111285e-12,  1.67279068e-14],
+                        [-2.39193091e-09,  2.30727454e-12, -1.21536515e-13, -1.59979639e-16]])
+        ccy = np.array([[ 8.56876172e-02,  1.81278686e-04, -3.18357297e-06,  2.14613871e-09],
+                        [-1.90708161e-04,  6.05864041e-07,  6.17148085e-09, -1.82091803e-11],
+                        [-1.74282440e-06,  4.62130999e-10,  1.00025129e-11, -1.91597820e-13],
+                        [ 5.04469118e-09, -9.86388660e-12,  6.75723204e-14,  4.08152417e-16]])
+
+        slx = np.polynomial.polynomial.polyval2d(xx, yy , ccx)
+        sly = np.polynomial.polynomial.polyval2d(xx, yy , ccy)
+        xx = xx  - slx
+        yy = yy  - sly
+        
+        return xx, yy
+
+
+# --- pfs_utils/7.4.51/python/pfs/utils/coordinates/DistortionCoefficients.py:822-826
+def calc_m3pos(za):
+
+    # for now, just use fixed position
+
+    return 3.0
+
+
+# --- pfs_utils/7.4.51/python/pfs/utils/coordinates/DistortionCoefficients.py:829-847
+def calc_adc_position(za, id=106):
+
+    e_coeff = {101: [-0.0351, 11.7567, -0.8698, 0.7315, -0.1987],
+               102: [0.0222, 13.8148, 0.8844, -0.7712, 0.2237],
+               103: [0.0228, 4.8088, 1.8683, -0.5799, -0.217],
+               104: [-0.0503, 12.676, -0.887, 0.712, -0.1907],
+               105: [-0.0136, 15.9061, -0.1916, 0.2097, -0.0386],
+               106: [0.0027, 12.6755, -0.0992, 0.2141, -0.0901],}
+
+    try:
+        e = e_coeff[id]
+    except KeyError:
+        logging.info("Invalid mode. Set ADC=0.")
+        e = [0., 0., 0., 0., 0.]
+
+    t = np.tan(np.deg2rad(za))
+    adc = e[0] + e[1]*t + e[2]*t*t + e[3]*t*t*t + e[4]*t*t*t*t
+
+    return adc

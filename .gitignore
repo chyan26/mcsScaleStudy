@@ -1,0 +1,11 @@
+# input data
+MCSimage/
+opdb/
+# results, recreated by the scripts
+output/
+output_backup/
+# slides
+*.pptx
+# system files
+__pycache__/
+.DS_Store

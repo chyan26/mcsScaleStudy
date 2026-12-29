@@ -1,0 +1,50 @@
+mcs:
+  listen:
+    interface: us-mcs
+    #interface: mcs
+
+  db:
+    hostname: db-ics
+    dbname: opdb
+    port: 5432
+    username: pfs
+
+  logging:
+    baseLevel: 20
+    cmdLevel: 20
+    ioLevel: 20
+    dispatchLevel: 30
+    consoleLevel: 20
+
+  centroidParams:
+    boxCent: 14
+    boxFind: 14
+    centSigma: 25
+    findSigma: 25
+    findSigmaBckSub: 20
+    fwhmx: 4
+    fwhmy: 9
+    matchRad: 20
+    maxIt: 20
+    nmax: 250
+    nmin: 10
+    threshFact: 4
+    threshMode: full
+    threshSigma: 4
+    aperture: 10
+
+  pfiTransform:
+    matchRadiusOuterRing: 8.0
+    nMatchMinOuterRing: 0.7
+    nMatchMinAll: 0.7
+
+  # A frame made the home reference (homeReference refresh frameId=) is identified by the FIBER_REFERENCE of the
+  # calibration XML mapped onto its spots, and is applied when it passes the checks.
+  homeReference:
+    matchRadius: 0.15       # [mm] a mapped reference takes its spot within this
+    maxResidual: 0.06       # [mm] working cobras farther than this from their mapped reference leave the fit
+    maxParkedOffset: 0.5    # [mm] a non-working cobra matched within its reach: this close to where it is expected
+    minMatchedShare: 0.95   # checks: share of working cobras matched,
+    maxClipped: 50          #         working cobras left out of the fit,
+    maxRmsUm: 30.0          #         rms of the fit [um]
+    parkedRadius: 0.3       # [mm] a spot this close to a parked cobra's position is that cobra's
