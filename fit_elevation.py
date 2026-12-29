@@ -13,13 +13,10 @@ Elevation term: slope against cos(elevation) with a free offset for every night;
 scale_corr = scale with the measured focus effect (output/psf/through_focus_scale.csv) of M2 z removed.
 dx, dy: position of the PFI centre on the detector, after removing its circle with the instrument rotator
 (one cos/sin(insrot) term for all periods).
-Output: output/elevation/
+Output: output/elevation/ (CSV files). Figures: plot_slides.py
 """
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -28,7 +25,6 @@ R, PIX, R0 = 238., .0845, 207 / 238
 NAMES = ["scale", "e1", "e2", "p", "q", "k"]
 PAR = ["scale", "scale_corr", "dx", "dy", "e1", "e2", "p", "q", "k", "size", "sxx", "syy"]
 PERIODS = ["2023 low", "high 1", "high 2", "2026 low"]
-COLOR = dict(zip(PERIODS, ["#eda100", "#1baf7a", "#2a78d6", "#eb6834"]))
 
 
 def frame_fit(w, z, off):
@@ -141,74 +137,6 @@ def returns(T, c):
             for k, x in out.items()}
 
 
-def figure(T, Q, J, Mo):
-    """Scale is drawn in 1e-3, the unit of dscale; the CSV files keep ppm."""
-    span = T.groupby("period").taken_at.agg(["min", "max"])
-    label = {p: f"{a:%Y-%m-%d} to {b:%Y-%m-%d}" for p, a, b in span.itertuples()}
-    fig, ax = plt.subplots(3, 2, figsize=(14, 14), layout="constrained")
-    a = ax[0, 0]
-    a.errorbar(J.mid, J.jump / 1e3, yerr=[(J.jump - J.lo) / 1e3, (J.hi - J.jump) / 1e3], fmt="o", color="#0b0b0b", ms=8, mec="w")
-    a.set(ylim=(0, 3.4), ylabel="change of image scale [$10^{-3}$]",
-          title=f"Scale jump at each elevation:\n({label['2026 low']}) minus ({label['high 2']})")
-    def trend(a, c, yl, ti, unit=1.):
-        mid = [31.5, 40, 50, 60, 70]
-        d = T[T.altitude < 88].copy()
-        d["b"] = pd.cut(d.altitude, [28, 35, 45, 55, 65, 75], labels=mid).astype(float)
-        d = d[d.b.notna()]
-        for p in PERIODS[1:]:
-            g = d[d.period == p]
-            r = Q[(Q.period == p) & (Q.par == c)].iloc[0]
-            x = np.cos(np.radians(g.altitude))
-            y = g[c] - (g.groupby("night")[c].transform("mean") - r.slope * (x.groupby(g.night).transform("mean") - np.cos(np.radians(60))))
-            y = y[g.groupby("night").altitude.transform(np.ptp) > 10]
-            q = y.groupby(g.b.loc[y.index])
-            a.errorbar(q.median().index, q.median() * unit, yerr=1.4826 * unit * q.apply(lambda v: np.median(abs(v - v.median()))), fmt="o", color=COLOR[p],
-                       ms=8, mec="w", elinewidth=1, label=label[p])
-            h = np.linspace(29, 76)
-            a.plot(h, unit * r.slope * (np.cos(np.radians(h)) - np.cos(np.radians(60))), color=COLOR[p], lw=2)
-        a.set(ylabel=yl, title=ti)
-        a.legend(frameon=False)
-    trend(ax[0, 1], "scale", "scale relative to elevation 60 [$10^{-3}$]", "Scale against elevation, same night (bars: scatter of frames)", 1e-3)
-    trend(ax[1, 0], "dx", "relative to elevation 60 [pixel]", "Image position x against elevation, same night")
-    trend(ax[1, 1], "dy", "relative to elevation 60 [pixel]", "Image position y against elevation, same night")
-    for a in ax[1]:
-        a.set_ylim(-25, 15)
-    a = ax[2, 0]
-    for p in PERIODS[1:]:
-        v = np.array([Q[(Q.period == p) & (Q.par == c)].slope.iloc[0] for c in ("dx", "dy")])
-        h = np.array([30, 45, 60, 75])
-        q = v[:, None] * (np.cos(np.radians(h)) - .5)
-        a.plot(*q, "-o", color=COLOR[p], lw=2, ms=8, mec="w", label=label[p])
-        if p != "high 1":
-            for t, x, y in zip(h, *q):
-                left = p == "high 2"
-                a.annotate(f"{t}", (x, y), xytext=(-9 if left else 9, -3), textcoords="offset points", ha="right" if left else "left")
-    a.set(aspect="equal", xlim=(-20, 25), ylim=(-20, 14), xlabel="x [pixel]", ylabel="y [pixel]",
-          title="Fitted path of the image centre (numbers: elevation; elevation 60 at 0, 0)")
-    a.legend(frameon=False, loc="lower left")
-    a = ax[2, 1]
-    for p in PERIODS:
-        for c, mk in (("dx", "s"), ("dy", "o")):
-            g = Mo[(Mo.period == p) & (Mo.par == c)]
-            a.errorbar(pd.to_datetime(g.month) + pd.Timedelta(days=14), g.slope, yerr=[g.slope - g.lo, g.hi - g.slope], fmt=mk,
-                       color=COLOR[p], ms=8, mec="w", label=label[p] if c == "dy" else None)
-    for c, y in (("x", 27), ("y", -22)):
-        a.text(pd.Timestamp("2025-03-01"), y, f"{c} ({'squares' if c == 'x' else 'circles'})", ha="center")
-    a.axhline(0, color="#0b0b0b", lw=.8)
-    a.set(ylim=(-90, 35), ylabel="slope [pixel per unit cos(elevation)]", title="Slope of x and y position, month by month")
-    a.legend(frameon=False, loc="lower left", ncols=2)
-    a.tick_params(axis="x", rotation=30)
-    for a in ax.flat:
-        a.title.set_fontsize(11)
-        a.grid(color="#e1e0d9", lw=.6)
-        a.set_axisbelow(True)
-        a.spines[["top", "right"]].set_visible(False)
-    for a in ax[:2].flat:
-        a.set_xlabel("elevation [deg]")
-    fig.savefig(OUT / "elevation.png", dpi=85)
-    plt.close(fig)
-
-
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     F = pd.read_csv("opdb/elevation_frames.csv", parse_dates=["taken_at"])
@@ -241,7 +169,6 @@ def main():
     for c in ("scale", "dy", "dx"):
         for p in PERIODS[1:]:
             print(c, p, {k: tuple(np.round(v, 2).tolist()) for k, v in returns(T[T.period == p], c).items()})
-    figure(T, Q, pd.read_csv(OUT / "jump_scale.csv"), Mo)
 
 
 if __name__ == "__main__":

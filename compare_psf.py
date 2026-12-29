@@ -11,16 +11,13 @@ Per spot (background = median of the ring 16 < r < 20 pixel):
   sxx,syy,sxy  second moments inside r < 12 pixel;  size = sqrt((sxx + syy) / 2)
   peak       highest pixel / flux
 Stacks: spots of equal flux weight, placed on a 0.5 pixel grid at their measured centroid.
-Output: output/psf/  spots.csv.gz, summary.csv, through_focus_scale.csv, figures.
+Output: output/psf/  spots.csv.gz, stacks.npz, summary.csv, through_focus_scale.csv. Figures: plot_slides.py
 """
 import os
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from astropy.io import fits
@@ -102,51 +99,9 @@ def similarity(a, b):
     return abs(m) - 1, s / np.sqrt(2 * (abs(A[k])**2).sum()), s, int(k.sum())
 
 
-BLUE, ORANGE, AQUA, INK = "#2a78d6", "#eb6834", "#1baf7a", "#0b0b0b"
+# images shown by plot_slides.py: mirror at 6.4 - 7.2 degC, because the PSF size depends on temperature
 SHOW = [("PFSC11588000", "before"), ("PFSC14774400", "before"), ("PFSC14830100", "after"),
         ("PFSC15066000", "after"), ("PFSC15265100", "after")]
-
-
-def figures(M, Z):
-    """Mirror temperature of the images in SHOW is 6.4 - 7.2 degC, because the PSF size depends on it."""
-    ext = [-RAP - .25, RAP + .25] * 2
-    zones = [(4, "centre"), (3, "left"), (5, "right"), (1, "bottom"), (7, "top")]
-    fig, axes = plt.subplots(len(zones), len(SHOW), figsize=(14, 14.5), layout="constrained", sharex=True, sharey=True)
-    for j, (f, g) in enumerate(SHOW):
-        m = M[M.file == f].iloc[0]
-        for i, (z, name) in enumerate(zones):
-            ax, p = axes[i, j], Z[f][z]
-            ax.imshow(np.sqrt(np.clip(p, 0, None)), origin="lower", extent=ext, cmap="Blues", vmin=0, vmax=.3)
-            ax.contour(p, levels=[.002, .005, .01, .02, .04], extent=ext, colors=INK, linewidths=.6)
-            ax.set(xlim=(-10, 10), ylim=(-10, 10))
-            if j == 0:
-                ax.set_ylabel(f"{name}\ny [pixel]")
-        axes[0, j].set_title(f"{g.upper()} the jump\n{f}\n{m.date[:10]}, {m.temp:.1f} degC", fontsize=11)
-        axes[-1, j].set_xlabel("x [pixel]")
-    fig.suptitle("Mean PSF in five field zones, each spot normalised to flux 1 (sqrt colour scale; same contours everywhere)", fontsize=13)
-    fig.savefig(OUT / "1_psf_stacks.png", dpi=85)
-    plt.close(fig)
-
-    fig, axes = plt.subplots(1, 3, figsize=(17, 5.5), layout="constrained")
-    for g, c, mk in (("before", BLUE, "o"), ("after", ORANGE, "s"), ("through focus", AQUA, "^")):
-        d = M[M.group == g]
-        lab = {"through focus": "after: through focus, 2026-11-26"}.get(g, g)
-        axes[0].plot(pd.to_datetime(d.date), d.flux / 1e3, mk, color=c, ms=8, mec="w", label=lab)
-        axes[1].plot(d.temp, d["size"], mk, color=c, ms=8, mec="w", label=lab)
-        axes[2].plot(d.temp, d.r50, mk, color=c, ms=8, mec="w", label=lab)
-    for ax, t, xl, yl in zip(axes, ("Spot flux, r < 12 pixel", "PSF size (rms, r < 12 pixel)", "Radius with half of the flux"),
-                             ("", "MCS primary mirror temperature [degC]", "MCS primary mirror temperature [degC]"),
-                             ("median [1000 counts]", "median [pixel]", "median [pixel]")):
-        ax.set_title(t, loc="left", fontsize=11)
-        ax.set(xlabel=xl, ylabel=yl)
-        ax.grid(color="#e1e0d9", lw=.6)
-        ax.set_axisbelow(True)
-        ax.spines[["top", "right"]].set_visible(False)
-    axes[0].set_ylim(0, None)
-    axes[0].tick_params(axis="x", rotation=30)
-    axes[0].legend(frameon=False, loc="lower left")
-    fig.savefig(OUT / "2_psf_trends.png", dpi=90)
-    plt.close(fig)
 
 
 def main():
@@ -163,8 +118,6 @@ def main():
     M.to_csv(OUT / "summary.csv", index=False)
     pd.set_option("display.width", 220, "display.max_columns", 50)
     print(M.drop(columns="tf").round(3).to_string())
-
-    figures(M, {r[0]["file"]: r[2] for r in res})
 
     ref = S[S.file == "PFSC15733200"].set_index("i")
     rows = []

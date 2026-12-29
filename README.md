@@ -1,6 +1,13 @@
-# MCS 影像尺度：模型 1 與模型 2 的比較
+# MCS 影像尺度研究
 
-用 PFI 上的 fiducial fibre，比較兩個「MCS 像素 → PFI mm」的修正模型。
+研究 MCS 影像尺度的變化，分成兩個互相獨立的部分：
+
+- **A. 模型比較**：用 PFI 上的 fiducial fibre，比較兩個「MCS 像素 → PFI mm」的修正模型
+- **B. PSF 與仰角**：比較尺度跳動（2026-07-24 至 09-01 之間）前後的 PSF，以及尺度、影像位置隨仰角的變化
+
+影像、opdb 資料、輸出結果和簡報不在 git 裡（見 `.gitignore`），要另外取得或重跑產生。
+
+## A 的兩個模型
 
 | | 參數 | 說明 |
 |---|---|---|
@@ -18,7 +25,9 @@ e1、e2 是 x、y 的**線性**（一階）項，不是高階畸變。模型中�
 ## 需要的檔案
 
 ```
-MCSimage/Home_past/*.fits   輸入：30 張影像（用到 SPOTS 表和 header）
+MCSimage/Home_past/*.fits      輸入（A、B）：30 張影像
+MCSimage/ThroughFocus/*.fits   輸入（B）：10 張不同焦距的影像
+opdb/                          輸入（B）：從 opdb 匯出的 CSV
 mcs_local/                  從 summit 複製的座標轉換與匹配程式，不要修改演算法
   data/                     boresight.yaml、fiducial 位置、畸變係數
 analyze_history.py          步驟 1；也提供模型與擬合函式
@@ -26,16 +35,20 @@ compare_models.py           步驟 2
 match_fiducials.py          被 import：讀 FITS、執行 summit 的匹配
 scan_center.py              被 import：移動影像中心
 diagnose_transform.py       被 import：scan_center.py 需要
+compare_psf.py              B：從像素量 PSF
+fetch_elevation.py          B：從 opdb 取 fiducial 光點（只需一次）
+fit_elevation.py            B：每張影像各自擬合，求隨仰角的變化
+plot_slides.py              B：畫圖
 ```
 
-最後三個檔案不必手動執行，但不能刪。
+`match_fiducials.py`、`scan_center.py`、`diagnose_transform.py` 不必手動執行，但不能刪。
 
 ## 環境
 
 Python 3.14.7，numpy 2.5.5、scipy 1.18.1、pandas 3.1.2、matplotlib 3.11.2、astropy 8.0.3，另需 PyYAML。
-不需要網路或資料庫。
+除了 `fetch_elevation.py`，不需要網路或資料庫。
 
-## 重複實驗
+## A. 重複模型比較
 
 在專案根目錄執行，順序不能對調：
 
@@ -108,3 +121,26 @@ diff -r output_backup/model_compare output/model_compare
 
 把 FITS 放進 `MCSimage/Home_past/`，重跑兩個步驟。共同的 fiducial 會重新選，數量可能改變，
 所以**舊影像的數值也會跟著變**。`4_residuals.png` 顯示的影像由 `compare_models.py` 的 `SHOW` 指定。
+
+## B. PSF 與仰角
+
+在專案根目錄依序執行；後面的步驟會讀前面的結果：
+
+```bash
+python compare_psf.py       # 約 10 秒，輸出在 output/psf/
+python fit_elevation.py     # 約 5 秒，輸出在 output/elevation/
+python plot_slides.py       # 約 3 秒，四張圖在 output/slides/
+```
+
+`fit_elevation.py` 需要 `opdb/elevation_frames.csv` 和 `opdb/elevation_spots.csv.gz`。沒有時先執行 `fetch_elevation.py`：
+它經由 ssh 唯讀查詢 opdb，需要連線權限，並需要先有 `opdb/mcs_exposure.csv` 和 `opdb/mcs_pfi_transformation.csv`
+（opdb 中同名資料表的匯出檔）。
+
+| 圖 | 內容 |
+|---|---|
+| `psf_shape.png` | 五個視場區域的平均 PSF，跳動前後 |
+| `psf_flux_size.png` | 光點流量隨日期、PSF 大小隨溫度的變化 |
+| `elevation_scale.png` | 各仰角的尺度下降量，以及尺度隨仰角的變化 |
+| `elevation_xy.png` | 影像中心位置隨仰角的變化 |
+
+`output/elevation/` 的 scale 是影像尺度（ppm），正負號與圖和 `dscale`（mm per pixel）相反。
