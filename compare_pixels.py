@@ -17,15 +17,22 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from astropy.io import fits
 from scipy.spatial import cKDTree
 
-import compare_cobras as cc
 from compare_models import BLUE, FOLDER, INK, ORANGE, style
 
 OUT = Path("output/pixels")
+JUMP = "2026-08-15"
 REF = "PFSC13206800"        # only the first version of the reference
 warnings.filterwarnings("ignore", "All-NaN slice")      # a few spots are absent from all images after the jump
 CELL = 700                  # spots in cells of this size count as one for the errors [pixel]
+
+
+def load(path):
+    with fits.open(path) as h:
+        a, s = h[0].header, h["SPOTS"].data
+        return dict(file=path.stem, date=f"{a['DATE-OBS']} {a['UT-STR'][:8]}", px=s["x"].astype(float), py=s["y"].astype(float))
 
 
 def similarity(a, b, rigid=False):
@@ -64,7 +71,7 @@ def match(ref, z):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    ims = sorted((cc.load(p) for p in FOLDER.glob("*.fits")), key=lambda i: i["date"])
+    ims = sorted((load(p) for p in FOLDER.glob("*.fits")), key=lambda i: i["date"])
     ref = next(i["px"] + 1j * i["py"] for i in ims if i["file"] == REF)
     Z = np.stack([match(ref, i["px"] + 1j * i["py"]) for i in ims])
     keep = np.isfinite(Z).sum(0) >= len(ims) - 5
@@ -91,7 +98,7 @@ def main():
         S = np.stack(S)
         ref = med(S)
 
-    pre = np.array([i["date"] < cc.JUMP for i in ims])
+    pre = np.array([i["date"] < JUMP for i in ims])
     T = pd.DataFrame(dict(file=[i["file"] for i in ims], date=[i["date"] for i in ims]))
     for name, k in (("fid", fid), ("cob", cob)):
         r = [similarity(ref[k], z[k]) for z in Z]
@@ -101,7 +108,6 @@ def main():
         s = np.array([abs(similarity(plain[k], z[k])[1]) for z in Z])
         T[f"{name}_plain_ppm"] = (s / s[pre].mean() - 1) * 1e6
     T["rotation_deg"] = [np.degrees(np.angle(similarity(ref, z)[1])) for z in Z]
-    old = pd.read_csv("output/cobras/results.csv").set_index("file").loc[T.file] if Path("output/cobras/results.csv").exists() else None
     T.to_csv(OUT / "results.csv", index=False)
 
     # movement of every spot across the jump, only shift and rotation removed
@@ -152,11 +158,6 @@ def main():
     plt.close(fig)
 
     pd.set_option("display.width", 220, "display.max_columns", 30)
-    if old is not None:         # mm per pixel from the mm analysis, sign changed
-        T["mm_fid"], T["mm_cob"] = -old.fid_scale_ppm.to_numpy(), -old.cob_scale_ppm.to_numpy()
-        for n in ("fid", "cob"):
-            v = T[pre][[f"{n}_ppm", f"mm_{n}"]].dropna()
-            print(n, "pixel against mm analysis, before the jump: r =", round(v.corr().iloc[0, 1], 2), " sd of the difference", round((v.iloc[:, 0] - v.iloc[:, 1]).std(), 1), "ppm")
     print(T.round(2).drop(columns="date").assign(day=T.date.str[:10]).to_string())
     print("mean after the jump:", T[~pre].filter(like="ppm").mean().round(0).to_dict(), "\nsd before:", T[pre].filter(like="ppm").std().round(0).to_dict())
     print("fiducials against cobras before the jump: r =", round(T[pre][["fid_ppm", "cob_ppm"]].corr().iloc[0, 1], 2))
