@@ -32,6 +32,7 @@ MCSimage/Home_past/*.fits      輸入（A、B、C）：30 張影像
 MCSimage/ThroughFocus/*.fits   輸入（B）：10 張不同焦距的影像
 opdb/                          輸入（B）：從 opdb 匯出的 CSV
 mcs_local/                  從 summit 複製的座標轉換與匹配程式，不要修改演算法
+  __init__.py               停用 extra_distortion2（見「畸變修正」）
   data/                     boresight.yaml、fiducial 位置、畸變係數
 analyze_history.py          步驟 1；也提供模型與擬合函式
 compare_models.py           步驟 2
@@ -45,9 +46,40 @@ plot_slides.py              B：畫圖
 compare_cobras.py           C：用 cobra home position 求尺度變化；也提供函式給 D
 cobra_home.py               D：每個 cobra 的 home position 變化
 compare_pixels.py           E：直接由 pixel 位置量尺度變化
+check_fiducials.py          C：找出不穩定的 fiducial，並檢查它們對尺度的影響
 ```
 
 `match_fiducials.py`、`scan_center.py`、`diagnose_transform.py` 不必手動執行，但不能刪。
+
+## 畸變修正：extra_distortion 與 extra_distortion2
+
+summit 的 `mcs_pfi` 轉換最後有兩個修正，都在 `mcs_local/DistortionCoefficients.py`：
+
+| | 內容 | 本研究 |
+|---|---|---|
+| `extra_distortion` | 隨仰角變化的影像位移與變形（2025-09 的 home 影像，量測不同仰角、旋轉角） | 使用 |
+| `extra_distortion2` | 固定修正，使天頂的 fiducial 接近登錄位置（Run 31，2026-11 加入） | **絕對不使用** |
+
+**`extra_distortion2` 絕對不能用**：它含有 `1/(1-0.00315)` 的縮放，會讓所有影像的尺度改變約 3000 ppm，
+大小與要研究的尺度跳動相近，而且對跳動前後的影像都一樣套用。
+`mcs_local/__init__.py` 在匯入時就把它換成不做任何事，所有程式都適用，不需要也沒有開關。
+
+`extra_distortion` 是兩部分相加，在 telescope 座標上計算（旋轉到 PFI 之前）：
+
+1. **變形**：x、y 各最高三次的多項式，乘上 `-(1 - cos za) / (1 - cos 60°)`；za = 90° - 仰角。天頂為 0，仰角 30° 時最大。
+2. **整體平移**：za 的二次多項式。天頂時不是 0，而是 (+34, -8) um。
+
+程式中另有一個斜率項，但乘上 0，沒有作用。在半徑 230 mm 內的大小：
+
+| 仰角 | 平均位移 x, y [um] | 扣除平移後的變形 rms [um] | 其中的尺度變化 [ppm] |
+|---|---|---|---|
+| 90° | +34, -8 | 0 | 0 |
+| 75° | 0, +198 | 3 | -3 |
+| 60° | -32, +213 | 11 | -11 |
+| 45° | -62, +37 | 25 | -23 |
+| 30° | -90, -330 | 42 | -40 |
+
+本研究的 home 影像仰角都約 90°，所以它只剩固定的平移，會被擬合的 x0、y0 吸收，不影響尺度。
 
 ## 環境
 
@@ -179,9 +211,45 @@ A 匹配失敗的兩張影像（PFSC11965800、PFSC12071800）會先粗略搜尋
 
 ### 結果（30 張影像）
 
-- 跳動的尺度變化：fiducial 為 -3057 ppm，cobra 為 -3018 ppm。e1 同時改變約 -150 ppm，兩者一致。
+- 跳動的尺度變化：fiducial 為 -3057 ppm，cobra 為 -3019 ppm。e1 同時改變約 -150 ppm，兩者一致。
 - 2024-08 至 2025-06 以及 2026-10-31，左側 22 個 fiducial 往 -x 偏約 30 至 48 um，而附近的 cobra 移動不到 3 um。
   這些影像的 fiducial 尺度因此有偏差，最多約 100 ppm。
+
+### 不穩定的 fiducial
+
+需要先跑 A 和 `compare_cobras.py`：
+
+```bash
+python check_fiducials.py   # 約 5 秒，輸出在 output/fiducials/
+```
+
+`stability.csv` 每個 fiducial 一列，`shifts.csv` 是每張影像的位移，`scale.csv` 是排除不同 fiducial 後的尺度變化。
+排除哪些 fiducial 由腳本中的 `UNSTABLE`、`SUSPECT` 指定。
+
+下表是上述偏移期（2024-08 至 2025-06 的 9 張，加上 2026-10-31）與其他影像的平均 x 位置差，
+以 cobra 擬合轉換，並扣除其他 41 個 fiducial 的共同位移：
+
+| 程度 | Fiducial ID | x 位移 [um] |
+|---|---|---|
+| 最嚴重 | 29、11、14、24、28 | -63 至 -79 |
+| 嚴重 | 7、8、12、19、20、23、25 | -45 至 -56 |
+| 中等 | 21、22、27、30 | -32 至 -39 |
+| 較輕 | 15、16、17、18、26、31 | -22 至 -26 |
+
+- 11 有一張影像沒有匹配到，所以不在 63 個共同 fiducial 內。96 在左側的 22 個之中，但只差約 -6 um。
+- 左側以外可疑的：72（變化時間不同）、91 和 49（同時期往 +x，約 +32、+26 um）、95（rms 約 25 um，只匹配到 24 張）。
+- 每個日期只有一張影像，原因還不清楚。
+
+它們不是尺度跳動的原因。用模型 1 排除後重新擬合，跳動幾乎不變：
+
+| 使用的點 | 跳動 [ppm] | 偏移期（2024-08 至 2025-06）相對於 cobra 的尺度偏差 [ppm] |
+|---|---|---|
+| 63 個 fiducial | -3057 | -72 |
+| 去掉左側 21 個 | -3006 | +3 |
+| cobra | -3019 | 0 |
+
+2026-10-31 的 fiducial 尺度比 9 月又低約 70 ppm，但 cobra 沒有，所以很可能是左側 fiducial 偏移造成的。
+追蹤幾十 ppm 的長期變化時，應以 cobra 為主。
 
 ### 判讀時注意
 
@@ -213,7 +281,7 @@ own 變化是再減去最近 20 個 cobra 的中位數，代表該 cobra 自己�
 - 整片同方向的位移來自 fiducial 或整體座標，不代表每個 cobra 各自移動。
 - `cobra` 是本腳本的流水號，不是 PFI 的 cobra ID；請用 mm 位置對照。
 - 移動超過 1 mm 的 cobra 會配對不到。
-- 編號中有 2 個光點位於六角形外 (±55, 234) mm，應該不是 cobra。
+- 編號中有 2 個光點不是 cobra，而是標為 bad 的 fiducial 32 (-55.1, 233.2) 和 61 (55.2, 231.9) mm。
 
 ## E. 只用 pixel 位置量尺度變化
 

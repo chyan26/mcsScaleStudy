@@ -74,7 +74,7 @@ def add_recorders():
     passes, stages, plots = [], {}, []
     match, update = transform.matchIds, transform.PfiTransform.updateTransform
     Coeff = DistortionCoefficients.Coeff
-    extra, extra2 = Coeff.extra_distortion, Coeff.extra_distortion2
+    extra = Coeff.extra_distortion
     to_mm, coord = CoordTransp.pixel_to_mm, transform.CoordinateTransform
     plot = transform.PfiTransform._plotMatches
     calls = []
@@ -118,24 +118,19 @@ def add_recorders():
     def extra_distortion(self, za, inr, x, y):
         out = extra(self, za, inr, x, y)
         stages.setdefault("3_scale_offset_mm", np.array([x, y]))
-        return out
-
-    def extra_distortion2(self, x, y):
-        out = extra2(self, x, y)
-        stages.setdefault("4_extra1_mm", np.array([x, y]))
-        stages.setdefault("5_extra2_mm", np.array(out))
+        stages.setdefault("4_extra1_mm", np.array([x + out[0], y + out[1]]))
         return out
 
     def CoordinateTransform(*a, **k):
         out = coord(*a, **k)
-        stages.setdefault("6_rotated_pfi_mm", np.array(out[:2]))
+        stages.setdefault("5_rotated_pfi_mm", np.array(out[:2]))
         return out
 
     transform.matchIds = matchIds
     transform.PfiTransform.updateTransform = updateTransform
     transform.PfiTransform._plotMatches = _plotMatches
     CoordTransp.pixel_to_mm = pixel_to_mm
-    Coeff.extra_distortion, Coeff.extra_distortion2 = extra_distortion, extra_distortion2
+    Coeff.extra_distortion = extra_distortion
     transform.CoordinateTransform = CoordinateTransform
     return passes, stages, plots
 

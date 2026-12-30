@@ -20,14 +20,10 @@ from astropy.io import fits
 from scipy.optimize import least_squares
 
 import match_fiducials as mf
-from mcs_local.DistortionCoefficients import Coeff
-
-EXTRA2 = Coeff.extra_distortion2
 
 
-def run(path, use_extra2):
+def run(path):
     """Full three-pass procedure; returns the transform, spots and fiducial table."""
-    Coeff.extra_distortion2 = EXTRA2 if use_extra2 else (lambda self, x, y: (x, y))
     spots, alt, rot = mf.read_frame(path)
     db = mf.LocalDB(spots)
     mcs = mf.LocalMcsCmd(db)
@@ -80,33 +76,28 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     rows, panels = [], []
-    for on in (True, False):
-        t, f = run(path, on)
-        good = (f.flag.astype(int) & 3) == 0
-        g = f[good & (f.dist < 0.5) & (f.id != 94)]
-        lost = f.id[good & ((f["mask"] & 4) == 0)].tolist()
-        name = "extra_distortion2 " + ("on" if on else "off")
-        print(f"\n{name}: final pass excludes {lost}")
-        p, r = fit_5param(t, g)
-        cases = [("5-param", r, None)] + [(f"poly order {n}", *fit_poly(g, n)) for n in (1, 2, 3)]
-        for model, r, loo in cases:
-            rows.append(dict(extra_distortion2="on" if on else "off", model=model, n=len(g),
-                             rms_um=rms(r), leave_one_out_um=np.nan if loo is None else rms(loo),
-                             max_um=np.hypot(*r).max() * 1000))
-            if model in ("5-param", "poly order 1", "poly order 2"):
-                panels.append((f"{name}, {model}: {rms(r):.0f} um", g, r))
-        # Linear part: departure from a pure rotation + scale
-        M = np.stack([np.ones(len(g)), g.x, g.y], 1)
-        a, b = np.linalg.lstsq(M, g.fx, rcond=None)[0], np.linalg.lstsq(M, g.fy, rcond=None)[0]
-        print(f"  scale x {a[1]-1:+.6f}  scale y {b[2]-1:+.6f}  difference {(a[1]-b[2])*1e6:+.0f} ppm"
-              f"  non-orthogonality {(a[2]+b[1])*1e6:+.0f} urad")
-        if on:
-            base = f
+    t, base = run(path)
+    good = (base.flag.astype(int) & 3) == 0
+    g = base[good & (base.dist < 0.5) & (base.id != 94)]
+    lost = base.id[good & ((base["mask"] & 4) == 0)].tolist()
+    print(f"\nfinal pass excludes {lost}")
+    p, r = fit_5param(t, g)
+    cases = [("5-param", r, None)] + [(f"poly order {n}", *fit_poly(g, n)) for n in (1, 2, 3)]
+    for model, r, loo in cases:
+        rows.append(dict(model=model, n=len(g), rms_um=rms(r), leave_one_out_um=np.nan if loo is None else rms(loo),
+                         max_um=np.hypot(*r).max() * 1000))
+        if model in ("5-param", "poly order 1", "poly order 2"):
+            panels.append((f"{model}: {rms(r):.0f} um", g, r))
+    # Linear part: departure from a pure rotation + scale
+    M = np.stack([np.ones(len(g)), g.x, g.y], 1)
+    a, b = np.linalg.lstsq(M, g.fx, rcond=None)[0], np.linalg.lstsq(M, g.fy, rcond=None)[0]
+    print(f"  scale x {a[1]-1:+.6f}  scale y {b[2]-1:+.6f}  difference {(a[1]-b[2])*1e6:+.0f} ppm"
+          f"  non-orthogonality {(a[2]+b[1])*1e6:+.0f} urad")
     table = pd.DataFrame(rows).round(1)
     print("\n" + table.to_string(index=False))
     table.to_csv(out / "diagnose.csv", index=False)
 
-    fig, axes = plt.subplots(2, 3, figsize=(18, 12.5), layout="constrained", sharex=True, sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(18, 6.6), layout="constrained", sharex=True, sharey=True)
     for ax, (title, g, r) in zip(axes.flat, panels):
         q = ax.quiver(g.fx, g.fy, *r, color="#2a78d6", angles="xy", scale_units="xy",
                       scale=1 / 300, width=0.004)

@@ -6,7 +6,7 @@
 Every image gets its own image centre. Starting from the centre in
 boresight.yaml, repeat {three-pass matching with the current centre -> fit the centre}
 until the centre moves < 0.1 pixel and the matched fiducials stay the same. This is done
-from three different starting centres. extra_distortion2 is off throughout. Then the
+from three different starting centres. extra_distortion2 is never used (mcs_local/__init__.py). Then the
 fiducials matched in every image (without 93, 94) are used to fit every image again:
   model 1: x0, y0, theta, dscale, scale2, centre x, centre y
   model 2: model 1 + x/y scale difference + non-orthogonality
@@ -26,7 +26,6 @@ from scipy.optimize import least_squares
 
 import match_fiducials as mf
 import scan_center as sc
-from mcs_local.DistortionCoefficients import Coeff
 from mcs_local.transform import PfiTransform
 
 OUT = Path("output/history")
@@ -93,7 +92,7 @@ def one_image(path):
         off, ids, state = np.array(start, float), None, "not converged"
         for it in range(1, 16):
             try:
-                t, f = sc.three_pass(path, False, *off)
+                t, f = sc.three_pass(path, *off)
             except RuntimeError as e:
                 state = str(e)
                 break
