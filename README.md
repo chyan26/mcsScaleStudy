@@ -163,7 +163,7 @@ diff -r output_backup/model_compare output/model_compare
 ```bash
 python compare_psf.py       # 約 10 秒，輸出在 output/psf/
 python fit_elevation.py     # 約 5 秒，輸出在 output/elevation/
-python plot_slides.py       # 約 3 秒，五張圖在 output/slides/
+python plot_slides.py       # 約 3 秒，六張圖在 output/slides/
 ```
 
 `fit_elevation.py` 需要 `opdb/elevation_frames.csv` 和 `opdb/elevation_spots.csv.gz`。沒有時先執行 `fetch_elevation.py`：
@@ -175,6 +175,7 @@ python plot_slides.py       # 約 3 秒，五張圖在 output/slides/
 | `psf_shape.png` | 五個視場區域的平均 PSF，跳動前後 |
 | `psf_flux_size.png` | 光點流量隨日期、PSF 大小隨溫度的變化 |
 | `pixel_movement.png` | 跳動前後光點的 pixel 移動（需要先跑 C 的 `compare_pixels.py`） |
+| `two_images.png` | 跳動前後各一張影像的 pixel 位置相減（需要先跑 C 的 `subtract_pixels.py`） |
 | `elevation_scale.png` | 各仰角的尺度下降量，以及尺度隨仰角的變化 |
 | `elevation_xy.png` | 影像中心位置隨仰角的變化 |
 

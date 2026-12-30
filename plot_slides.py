@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""Figures of the PSF, pixel and elevation slides, from the results of compare_psf.py, compare_pixels.py and fit_elevation.py.
+"""Figures of the PSF, pixel and elevation slides, from the results of compare_psf.py, compare_pixels.py,
+subtract_pixels.py and fit_elevation.py.
 
     python plot_slides.py        -> output/slides/*.png
 
@@ -126,6 +127,34 @@ def pixel_movement():
     fig.savefig(OUT / "pixel_movement.png")
 
 
+def two_images():
+    """Needs output/pixels/ from subtract_pixels.py."""
+    T, R = pd.read_csv("output/pixels/two_images.csv"), pd.read_csv("output/pixels/two_images_fit.csv")
+    T = T[T.used]
+    blue, orange, grey = P["high 2"][0], P["2026 low"][0], "#9a9a94"
+    jump, control = (T[T["first"] == f] for f in R["first"])
+    c, f = jump[jump.kind == "cobra"], jump[jump.kind == "fiducial"]
+    fig, ax = plt.subplots(1, 3, figsize=(12.1, 4.35), width_ratios=[1.12, 1, 1], layout="constrained")
+    kw = dict(angles="xy", scale_units="xy", scale=1 / 50)
+    q = c[::3]                                  # every third cobra, to keep the arrows visible
+    ax[0].quiver(q.x_pix, q.y_pix, q.dx_pix, q.dy_pix, color=orange, width=.0032, **kw)
+    ax[0].quiver(f.x_pix, f.y_pix, f.dx_pix, f.dy_pix, color=blue, width=.006, **kw)
+    ax[0].quiver([6500], [-150], [10], [0], color=INK, width=.006, **kw)
+    ax[0].text(6400, 20, "10 pixels", color=INK, fontsize=12)
+    ax[0].set(aspect="equal", xlim=(900, 7900), ylim=(-400, 6200), xlabel="x [pixel]", ylabel="y [pixel]",
+              title=R.days[0].replace("to", "→"))
+    for a, u in zip(ax[1:], "xy"):
+        for d, col, mk, ms, lab in ((control, grey, "s", 2, "07-08 → 07-24 (control)"), (c, orange, "s", 2.5, "cobras"), (f, blue, "o", 7, "fiducials")):
+            a.plot(d[f"{u}_pix"], d[f"d{u}_pix"], mk, color=col, ms=ms, mec="w" if ms > 5 else col, label=lab)
+        s = np.polyfit(jump[f"{u}_pix"], jump[f"d{u}_pix"], 1)
+        e = np.array([jump[f"{u}_pix"].min(), jump[f"{u}_pix"].max()])
+        a.plot(e, np.polyval(s, e), color=INK, lw=1.4, label=f"slope {s[0] * 100:.2f}%")
+        a.set(ylim=(-22, 13), xlabel=f"{u} [pixel]", ylabel=f"d{u} [pixel]", title=f"d{u} against {u}")
+        h, l = a.get_legend_handles_labels()
+        a.legend([h[i] for i in (1, 2, 3, 0)], [l[i] for i in (1, 2, 3, 0)], loc="lower right", fontsize=11, ncols=2, columnspacing=1, handletextpad=.4)
+    fig.savefig(OUT / "two_images.png")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     M = pd.read_csv("output/psf/summary.csv").set_index("file")
@@ -137,6 +166,7 @@ if __name__ == "__main__":
     psf_shape(M)
     psf_size(M)
     pixel_movement()
+    two_images()
     elevation(T, Q)
     k = np.cos(np.radians(30)) - np.cos(np.radians(75))
     for p in P:
