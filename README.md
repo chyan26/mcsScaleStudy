@@ -42,6 +42,7 @@ fetch_elevation.py          B：從 opdb 取 fiducial 光點（只需一次）
 fit_elevation.py            B：每張影像各自擬合，求隨仰角的變化
 plot_slides.py              B：畫圖
 compare_pixels.py           C：直接由 pixel 位置量尺度變化
+subtract_pixels.py          C：跳動前後各一張影像，pixel 位置直接相減
 ```
 
 `match_fiducials.py`、`scan_center.py`、`diagnose_transform.py` 不必手動執行，但不能刪。
@@ -215,3 +216,25 @@ python compare_pixels.py    # 約 3 秒，輸出在 output/pixels/
 - 跳動：fiducial +2914 ppm，cobra +2868 ppm。
 - 數值比 A 小約 5%，因為鏡頭畸變是固定的。
 - 簡報用的圖由 `plot_slides.py` 產生。
+
+### 只用兩張影像直接相減
+
+最直接的證據：跳動前後各選一張，同一個光點的 pixel 位置直接相減，不扣除平移、旋轉或縮放。
+
+```bash
+python subtract_pixels.py   # 約 3 秒，需要先跑 A 的步驟 1
+```
+
+選的是跳動前最後一張（2026-07-24，PFSC14774400）和跳動後第一張（2026-09-01，PFSC14830100），
+仰角都是 89.95°，主鏡溫度 7.1 與 6.7 °C。對照組是跳動前的兩張（2026-07-08 與 07-24）。
+若只有尺度改變，dx 對 x、dy 對 y 都是直線，斜率就是尺度變化；平移只會讓直線上下移動。
+
+| | dx 對 x 的斜率 [ppm] | dy 對 y 的斜率 [ppm] | 尺度變化 [ppm] |
+|---|---|---|---|
+| 跨越跳動 | +2824 | +2981 | +2902 ± 9 |
+| 對照：都在跳動前 | -49 | -46 | -47 ± 3 |
+
+- x、y 的斜率差為 -157 ppm，與 A 中 e1 同時改變約 -150 ppm 一致（pixel 的 x 軸對應 PFI 的 y 軸，
+  而這裡是影像大小、A 是 mm per pixel，兩次變號抵消）。
+- `3_two_images.png` 是圖，`two_images.csv` 是每個光點的相減結果，`two_images_fit.csv` 是斜率。
+- 配對後位置偏離 4 sigma 以上的光點（移動過的 cobra）不參加擬合，跨越跳動的只有 3 個。
