@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Figures of the PSF and elevation slides, from the results of compare_psf.py and fit_elevation.py.
+"""Figures of the PSF, pixel and elevation slides, from the results of compare_psf.py, compare_pixels.py and fit_elevation.py.
 
     python plot_slides.py        -> output/slides/*.png
 
@@ -101,6 +101,31 @@ def elevation(T, Q):
     fig.savefig(OUT / "elevation_xy.png")
 
 
+def pixel_movement():
+    """Needs output/pixels/ from compare_pixels.py."""
+    T, R = pd.read_csv("output/pixels/spots.csv"), pd.read_csv("output/pixels/results.csv")
+    c, f = T[T.kind == "cobra"], T[T.kind == "fiducial"]
+    x0, y0 = c.x_pix.mean(), c.y_pix.mean()
+    slope = R.cob_ppm[R.date > cp.JUMP].mean() * 1e-6
+    blue, orange = P["high 2"][0], P["2026 low"][0]
+    fig, ax = plt.subplots(1, 2, figsize=(12.1, 4.35), width_ratios=[1, 1.15], layout="constrained")
+    kw = dict(angles="xy", scale_units="xy", scale=1 / 50)
+    q = c[::3]                                  # every third cobra, to keep the arrows visible
+    ax[0].quiver(q.x_pix, q.y_pix, q.dx_pix, q.dy_pix, color=orange, width=.0028, **kw)
+    ax[0].quiver(f.x_pix, f.y_pix, f.dx_pix, f.dy_pix, color=blue, width=.0055, **kw)
+    ax[0].quiver([6900], [150], [5], [0], color=INK, width=.0055, **kw)
+    ax[0].text(6900, 270, "5 pixels", color=INK, fontsize=12)
+    ax[0].set(aspect="equal", xlim=(1100, 7800), ylim=(-50, 5900), xlabel="x [pixel]", ylabel="y [pixel]", title="Movement of the spots, after - before")
+    for d, col, mk, ms, lab in ((c, orange, "s", 3, "cobras at home (about 2390)"), (f, blue, "o", 8, f"fiducials ({len(f)})")):
+        ax[1].plot(np.hypot(d.x_pix - x0, d.y_pix - y0), d.outward_pix, mk, color=col, ms=ms, mec="w" if ms > 5 else col, label=lab)
+    r = np.array([0, 2800])
+    ax[1].plot(r, slope * r, color=INK, lw=1.4, label=f"{slope * 100:.2f}% of the distance")
+    ax[1].set(xlim=(0, 2850), ylim=(-.5, 15.5), xlabel="distance from the center of the field [pixel]", ylabel="outward movement [pixel]",
+              title="Outward movement against distance")
+    ax[1].legend(loc="upper left")
+    fig.savefig(OUT / "pixel_movement.png")
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     M = pd.read_csv("output/psf/summary.csv").set_index("file")
@@ -111,6 +136,7 @@ if __name__ == "__main__":
     label = {p: f"{a:%Y-%m-%d} to {b:%Y-%m-%d}" for p, a, b in r.itertuples()}
     psf_shape(M)
     psf_size(M)
+    pixel_movement()
     elevation(T, Q)
     k = np.cos(np.radians(30)) - np.cos(np.radians(75))
     for p in P:
