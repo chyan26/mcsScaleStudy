@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 import compare_psf as cp
+from compare_models import mark_events
 
 OUT = Path("output/slides")
 plt.rcParams.update({"font.family": "Arial", "font.size": 13, "axes.titlesize": 13, "axes.titlelocation": "left", "axes.grid": True,
@@ -127,6 +128,65 @@ def pixel_movement():
     fig.savefig(OUT / "pixel_movement.png")
 
 
+def history(name, panels, size, legend_cols=4):
+    """Values against date, one panel each: (title, y label, [(dates, y, error, color, marker, label), ...], zero line)."""
+    fig, ax = plt.subplots(len(panels), 1, figsize=size, layout="constrained", sharex=True)
+    for a, (title, ylab, series, zero) in zip(ax, panels):
+        for t, y, e, c, mk, lab in series:
+            a.errorbar(pd.to_datetime(t), y, yerr=e, fmt=mk, color=c, ms=6, mec="w", mew=.7, elinewidth=.9, label=lab)
+        if zero:
+            a.axhline(0, color=INK, lw=.8)
+        mark_events(a)
+        a.set(title=title, ylabel=ylab)
+    fig.align_ylabels()
+    fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncols=legend_cols, columnspacing=1.2, handletextpad=.4)
+    fig.savefig(OUT / name)
+
+
+def all_dates():
+    """The scale over all 75 images. Needs output/model_compare/ and output/pixels/."""
+    blue, orange = P["high 2"][0], P["2026 low"][0]
+    T = pd.read_csv("output/model_compare/results.csv")
+    T = T[T.state == "ok"]
+    m = lambda k, f=1, c=blue, lab=None, e=True: (T.date, T[k] * f, T[k + "_err"] * f if e else None, c, "o", lab)
+    history("history_model1.png", [("dscale", "[$10^{-3}$]", [m("m1_dscale", 1e3)], False),
+                                   ("scale2", "[$10^{-9}$ / mm$^2$]", [m("m1_scale2", 1e9)], False),
+                                   (f"scale at r = {T.r_mm.iloc[0]:.0f} mm", "", [m("m1_scale")], False)], (7.3, 5.6))
+    history("history_model2.png", [("Cross-validation error", "rms [µm]", [m("m1_unused_um", lab="model 1", e=False), m("m2_unused_um", c=orange, lab="model 2", e=False)], False),
+                                   ("e1 = scale_x − scale_y", "[ppm]", [m("m2_e1", 1e6, orange)], True),
+                                   ("e2 = skew", "[ppm]", [m("m2_e2", 1e6, orange)], True)], (7.3, 5.6))
+    R = pd.read_csv("output/pixels/results.csv")
+    Z = R[(R.date > "2023-12-04") & (R.date < cp.JUMP)]
+    s = lambda R: [(R.date, R.fid_ppm, R.fid_err, blue, "o", "fiducials"), (R.date, R.cob_ppm, R.cob_err, orange, "s", "cobras")]
+    history("history_pixels.png", [("All images", "image size [ppm]", s(R), True), ("Collision to scale drop only, finer scale", "image size [ppm]", s(Z), True)], (7.3, 5.6))
+
+
+def image_pairs():
+    """Two-image subtractions across each change. Needs output/pixels/ from subtract_pixels.py."""
+    T, R = pd.read_csv("output/pixels/two_images.csv"), pd.read_csv("output/pixels/two_images_fit.csv")
+    T = T[T.used]
+    style = dict(zip(R["first"], (("scale drop", P["2026 low"][0]), ("control", "#9a9a94"), ("collision", "#7a5195"), ("return", P["high 2"][0]))))
+    fig, ax = plt.subplots(1, 3, figsize=(12.1, 4.35), width_ratios=[1.12, 1, 1], layout="constrained")
+    last = R.iloc[-1]
+    d = T[T["first"] == last["first"]]
+    q = d[(d.kind == "fiducial") | (np.arange(len(d)) % 3 == 0)]       # every third cobra, to keep the arrows visible
+    kw = dict(angles="xy", scale_units="xy", scale=1 / 50, color=style[last["first"]][1])
+    ax[0].quiver(q.x_pix, q.y_pix, q.dx_pix, q.dy_pix, width=.0032, **kw)
+    ax[0].quiver([6300], [-150], [10], [0], width=.006, **kw | dict(color=INK))
+    ax[0].text(6200, 20, "10 pixels", color=INK, fontsize=12)
+    ax[0].set(aspect="equal", xlim=(1100, 7900), ylim=(-400, 5900), xlabel="x [pixel]", ylabel="y [pixel]", title="Return: " + last.days.replace("to", "→"))
+    for a, u in zip(ax[1:], "xy"):
+        for r in R.itertuples():
+            d, (lab, c) = T[T["first"] == r.first], style[r.first]
+            a.plot(d[f"{u}_pix"], d[f"d{u}_pix"], "s", color=c, ms=1.6, alpha=.5, rasterized=True)
+            e = np.array([d[f"{u}_pix"].min(), d[f"{u}_pix"].max()])
+            k = np.polyfit(d[f"{u}_pix"], d[f"d{u}_pix"], 1)
+            a.plot(e, np.polyval(k, e), color=c, lw=2, label=f"{lab} {k[0] * 1e6:+.0f}")
+        a.set(ylim=(-19, 27), xlabel=f"{u} [pixel]", ylabel=f"d{u} [pixel]", title=f"d{u} against {u}")
+        a.legend(loc="upper center", fontsize=11, ncols=2, columnspacing=.8, handletextpad=.4, handlelength=1, title="slope [ppm]", title_fontsize=11)
+    fig.savefig(OUT / "image_pairs.png")
+
+
 def two_images():
     """Needs output/pixels/ from subtract_pixels.py."""
     T, R = pd.read_csv("output/pixels/two_images.csv"), pd.read_csv("output/pixels/two_images_fit.csv")
@@ -166,6 +226,8 @@ if __name__ == "__main__":
     psf_shape(M)
     psf_size(M)
     pixel_movement()
+    all_dates()
+    image_pairs()
     two_images()
     elevation(T, Q)
     k = np.cos(np.radians(30)) - np.cos(np.radians(75))
