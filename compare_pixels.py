@@ -94,7 +94,7 @@ def main():
     ims = sorted((load(p) for p in frames.image_files()), key=lambda i: i["date"])
     ref = next(i["px"] + 1j * i["py"] for i in ims if i["file"] == REF)
     Z = np.stack([find(ref, i["px"] + 1j * i["py"]) for i in ims])
-    keep = np.isfinite(Z).sum(0) >= len(ims) - 5
+    keep = np.isfinite(Z).sum(0) >= len(ims) - 6        # fiducial 96 is absent from 6 images
     Z, ref = Z[:, keep], ref[keep]
 
     # which spots are fiducials: from the matching of the reference image
@@ -119,7 +119,8 @@ def main():
         ref = med(S)
 
     date = np.array([i["date"] for i in ims])
-    early, late = date < frames.COLLISION, date > frames.RETURN
+    early = (date > "2023-04-01") & (date < frames.COLLISION)
+    late = date > frames.RETURN
     post = (date > frames.JUMP) & ~late
     pre = (date > frames.COLLISION) & (date < frames.JUMP)             # zero of the ppm values: between the collision and the jump
     T = pd.DataFrame(dict(file=[i["file"] for i in ims], date=[i["date"] for i in ims]))
@@ -135,6 +136,9 @@ def main():
         T[f"{name}_ppm"], T[f"{name}_err"] = (s / s[pre].mean() - 1) * 1e6, [v[2] * 1e6 for v in r]
         s = np.array([abs(similarity(plain[k], z[k])[1]) for z in Z])
         T[f"{name}_plain_ppm"] = (s / s[pre].mean() - 1) * 1e6
+    field = [similarity(ref, z) for z in Z]             # where the middle of the cobra pattern falls on the detector
+    middle = np.nanmean(ref[cob])
+    T["field_x_pix"], T["field_y_pix"] = np.array([[(v := f[0] + f[1] * middle).real, v.imag] for f in field]).T
     T["rotation_deg"] = [np.degrees(np.angle(similarity(ref, z)[1])) for z in Z]
     T.to_csv(OUT / "results.csv", index=False)
 
@@ -188,7 +192,7 @@ def main():
 
     pd.set_option("display.width", 220, "display.max_columns", 30)
     print(T.round(2).drop(columns="date").assign(day=T.date.str[:10]).to_string())
-    print("mean before the collision:", T[early].filter(like="ppm").mean().round(0).to_dict())
+    print("mean 2023-04 to 07:", T[early].filter(like="ppm").mean().round(0).to_dict())
     print("mean after the return:", T[late].filter(like="ppm").mean().round(0).to_dict())
     print("mean after the jump:", T[post].filter(like="ppm").mean().round(0).to_dict(), "\nsd between them:", T[pre].filter(like="ppm").std().round(0).to_dict())
     print("fiducials against cobras between them: r =", round(T[pre][["fid_ppm", "cob_ppm"]].corr().iloc[0, 1], 2))

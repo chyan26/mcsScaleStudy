@@ -12,7 +12,7 @@ Matching: the copied establishTransform (mcs_local/). Both models use the same f
 (output/history/common_fiducials.txt).
 Leave-one-block-out error: the fiducials are divided by position angle into three 120 deg sectors, each with one
 spoke and its arc. One sector is left out, the model is fitted to the other two and predicts it; repeated for all. Extra parameters do not lower this error by themselves.
-Output: output/model_compare/  results.csv, residuals.csv and 4 figures.
+Output: output/model_compare/  results.csv, residuals.csv and 5 figures.
 """
 import os
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -32,6 +32,7 @@ import scan_center as sc
 OUT = Path("output/model_compare")
 BLUE, ORANGE, INK = "#2a78d6", "#eb6834", "#0b0b0b"
 NAMES = ["x0", "y0", "theta", "dscale", "scale2", "cx", "cy", "e1", "e2"]
+M2_ZERO = "PFSC10449200"     # 2023-12-30, M2 at zero: the whole picture is shifted by (-37, +71) pixel
 SHOW = ["PFSC09759800", "PFSC10343600", "PFSC12130100", "PFSC14774400", "PFSC15265100", "PFSC15849400"]
 
 
@@ -153,6 +154,28 @@ def figures(T, R):
     plt.close(fig)
 
 
+def center_figure(T):
+    """The fitted image centre: against date, and as a path on the detector."""
+    when = pd.to_datetime(T.date)
+    fig, axes = plt.subplot_mosaic([["cx", "xy"], ["cy", "xy"]], figsize=(17, 8.5), width_ratios=[1.6, 1], layout="constrained")
+    big = T.m1_scale < 1.0045
+    view = T.file != M2_ZERO
+    for k, c, lab in ((~big, BLUE, "small image (scale near 1.006)"), (big, ORANGE, "large image (scale near 1.003)")):
+        k &= view
+        for u in ("cx", "cy"):
+            axes[u].errorbar(when[k], T[f"m1_{u}"][k], yerr=T[f"m1_{u}_err"][k], fmt="o", color=c, ms=7, mec="w", elinewidth=.8, label=lab)
+        axes["xy"].errorbar(T.m1_cx[k], T.m1_cy[k], xerr=T.m1_cx_err[k], yerr=T.m1_cy_err[k], fmt="o", color=c, ms=7, mec="w", elinewidth=.6)
+    for u in ("cx", "cy"):
+        style(axes[u], f"{u} [pixel]", f"{u}, model 1")
+        mark_events(axes[u])
+    style(axes["xy"], "cy [pixel]", "Position on the detector")
+    axes["xy"].set(xlabel="cx [pixel]", aspect="equal")
+    fig.legend(*axes["cx"].get_legend_handles_labels(), loc="outside lower center", ncols=4, frameon=False)
+    fig.suptitle(f"Image centre of model 1 ({M2_ZERO}, taken with M2 at zero, is outside the panels)", fontsize=13)
+    fig.savefig(OUT / "5_image_center.png", dpi=90)
+    plt.close(fig)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     common = [int(i) for i in (ah.OUT / "common_fiducials.txt").read_text().split()]
@@ -165,6 +188,7 @@ def main():
     print("not matched:", *T.file[T.state != "ok"])
     T = T[T.state == "ok"].reset_index(drop=True)
     figures(T, R)
+    center_figure(T)
 
     # Same as the earlier results?
     old = pd.read_csv(ah.OUT / "centers.csv").set_index("file").loc[T.file].reset_index()

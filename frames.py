@@ -1,5 +1,5 @@
 """The images of parts A and C: FITS files, and spots from opdb where there are no FITS files
-(before the collision, and after the scale returned in 2026-12).
+(2021-09 to 2023-07, and after the scale returned in 2026-12).
 
 The opdb spots are the same numbers as the SPOTS table of the FITS files (checked on 8 images: < 0.0003 pixel).
 """

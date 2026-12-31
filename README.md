@@ -1,12 +1,24 @@
 # MCS 影像尺度研究
 
-研究 MCS 影像尺度的變化，分成三個部分：
+研究 MCS 影像尺度的變化。依下列順序執行與閱讀：
 
-- **A. 模型比較**：用 PFI 上的 fiducial fibre，比較兩個「MCS 像素 → PFI mm」的修正模型
-- **B. PSF 與仰角**：比較尺度跳動（2026-07-24 至 09-01 之間）前後的 PSF，以及尺度、影像位置隨仰角的變化
-- **C. 只用 pixel**：不做任何轉換，直接由 fiducial 和 cobra 的 pixel 位置量尺度變化（需要先跑 A 的步驟 1）
+| 順序 | 內容 | 方法 | 輸出 |
+|---|---|---|---|
+| **A. 模型比較** | 尺度是多少、哪個模型較好 | fiducial 由 pixel 轉成 mm，比較兩個修正模型 | `output/history/`、`output/model_compare/` |
+| **C. 只用 pixel** | 不靠模型，確認變化是真的 | fiducial 和 cobra 的 pixel 位置直接比較 | `output/pixels/` |
+| **切換時間與 M2** | 何時改變、是不是 M2 造成 | opdb 約 3000 個 visit 的 fiducial | `output/states/` |
+| **B. PSF 與仰角** | 光點形狀、隨仰角的變化 | 2026 年跳動前後的比較 | `output/psf/`、`output/elevation/` |
 
-影像、opdb 資料、輸出結果和簡報不在 git 裡（見 `.gitignore`），要另外取得或重跑產生。
+C 要用 A 的步驟 1 找出的 fiducial，所以排在 A 之後；B 的簡報圖要用 C 的結果，所以排在最後。
+
+## 主要結論
+
+1. 2021-09 以來，尺度只在**兩個固定值**之間切換，相差約 3000 ppm（A，mm per pixel）或 2900 ppm（C，影像大小），共 9 次。
+2. 其中 **6 次在 2023-12-04 碰撞之前**，所以不需要用碰撞來解釋。
+3. 模型 1 和模型 2 的尺度相同（差 8 ppm 以內）；模型 2 的交叉驗證誤差大多沒有比較小。
+4. fiducial 與 cobra 的 pixel 位置都看到同樣的變化，所以不是模型或 fiducial 造成的。
+5. 不是 M2 造成的。真正的原因還不知道。
+6. 影像中心最大的一次移動在維修期間（cy 約 -27 pixel），那時尺度沒有明顯改變；所以影像中心的移動和尺度切換是兩件事。
 
 ## 重要事件
 
@@ -14,6 +26,7 @@
 
 | 事件 | 日期 (HST) | 說明 |
 |---|---|---|
+| 較早的六次尺度變化 | 2021-09 至 2022-12 | 見下方「尺度的兩個狀態」 |
 | **碰撞（drop）** | **2023-12-04** | MCS 碰撞事故 |
 | 維修 | 2024-01-13 至 01-18 | 01-13 開始，01-18 完成 |
 | **尺度跳動（scale change）** | **2026-07-24 04:38 至 08-31 17:50 之間** | mm per pixel 減少約 3000 ppm；這段期間 opdb 沒有影像，無法再縮小 |
@@ -21,12 +34,39 @@
 
 本文的「跳動」指 2026 年 7 至 8 月這一次。碰撞前後（2023-07-28 至 12-21 之間）mm per pixel 也增加了約 3000 ppm。
 
-影像共 75 張：50 張 FITS，加上沒有 FITS 的 25 張（碰撞前 12 張、尺度回復後 13 張）。後者的光點取自 opdb 的 `mcs_data`，
+## 尺度的兩個狀態
+
+往前查到 2021-09，尺度一直只在兩個值之間切換，相差約 2900 ppm（影像大小），共 **9 次，其中 6 次在碰撞之前**。
+「大」是影像較大、mm per pixel 較小。日期是 HST，由 `scan_states.py` 得到，2026 年的兩次再用全部影像縮小範圍：
+
+| | 變化 | 最後一張舊狀態 | 第一張新狀態 |
+|---|---|---|---|
+| 1 | 大 → 小 | 2021-09-26 19:22 | 2021-11-19 19:41 |
+| 2 | 小 → 大 | 2022-09-27 01:53 | 2022-11-14 18:29 |
+| 3 | 大 → 小 | **2022-11-15 05:41** | **2022-11-15 12:21** |
+| 4 | 小 → 大 | **2022-11-17 05:40** | **2022-11-17 18:35** |
+| 5 | 大 → 小 | **2022-11-18 02:16** | **2022-11-18 19:35** |
+| 6 | 小 → 大 | 2022-11-21 06:29 | 2022-12-15 21:35 |
+| 7 | 大 → 小 | 2023-07-28 05:18 | 2023-12-21 20:36（期間有碰撞） |
+| 8 | 小 → 大 | 2026-07-24 04:38 | 2026-08-31 17:50 |
+| 9 | 大 → 小 | 2026-11-26 06:29 | 2026-12-17 19:02 |
+
+- 九次都在沒有觀測影像的空檔發生，沒有看到連續觀測中途改變。沒有影像的期間若來回變了兩次，這裡看不到。
+- 碰撞前就已經發生過六次，所以**不需要用碰撞來解釋尺度變化**；第 7 次的空檔有五個月，也不能確定與碰撞同時。
+- **不是 M2 造成的**：見「切換時間與 M2」。
+- 原因還不知道。opdb 的觀測紀錄中，沒有找到與這九次對應的 MCS 作業。第 3 至 5 次的空檔最短（7、13、17 小時），最適合比對 MCS 的工作紀錄。
+- 2021-09 的相機編號沒有記錄，因為光點圖案相符而當作 Canon。
+
+## 影像資料
+
+影像共 102 張：50 張 FITS，加上沒有 FITS 的 52 張（2021-09 至 2022-12 有 27 張、2023 年碰撞前 12 張、尺度回復後 13 張）。後者的光點取自 opdb 的 `mcs_data`，
 與 FITS 的 SPOTS 是同樣的數值（8 張重疊影像，差 < 0.0003 pixel）。分析只用 Canon 相機的影像。
+2021 至 2022 年的 27 張是每晚第一張 home 影像（M2 在正常位置），也不看尺度。
 尺度回復後的 13 張依 cobra 在 home、M2 在正常位置、間隔至少 1.5 小時挑選，不看尺度（見 `fetch_home_spots.py`）。
 
 | 期間 | 影像數 |
 |---|---|
+| 2021-09-22 至 2022-12-16（opdb 光點） | 27 |
 | 碰撞前（2023-04-22 至 07-23，opdb 光點） | 12 |
 | 碰撞後、維修前（2023-12-22 至 12-30） | 18 |
 | 維修期間（2024-01-15、01-17） | 2 |
@@ -34,7 +74,78 @@
 | 跳動後（2026-09-01 至 10-31） | 3 |
 | 尺度回復後（2026-12-18 至 12-20，opdb 光點） | 13 |
 
-## A 的兩個模型
+## 執行方式
+
+Python 3.14.7，numpy 2.5.5、scipy 1.18.1、pandas 3.1.2、matplotlib 3.11.2、astropy 8.0.3，另需 PyYAML。
+除了 `fetch_elevation.py`、`fetch_home_spots.py` 和 `scan_states.py`，不需要網路或資料庫。
+
+在專案根目錄依序執行：
+
+```bash
+# 0. 重跑會覆蓋舊結果，先備份
+cp -R output output_backup_$(date +%Y%m%d)
+
+# 沒有 opdb/home_spots/ 時才需要：由 opdb 取光點（唯讀，經由 ssh）
+python fetch_home_spots.py
+
+# A
+python analyze_history.py     # 步驟 1：匹配 fiducial、找影像中心、選出共同的 fiducial（約 130 秒）
+python compare_models.py      # 步驟 2：擬合兩個模型、交叉驗證、畫圖（約 150 秒）
+
+# C（需要 A 的步驟 1）
+python compare_pixels.py      # 每張影像的大小（約 10 秒）
+python subtract_pixels.py     # 兩張影像直接相減（約 10 秒）
+
+# 切換時間與 M2（需要 A 的步驟 1；約 4 分鐘，經由 ssh 唯讀查詢 opdb）
+python scan_states.py
+
+# B
+python compare_psf.py         # 約 10 秒
+python fit_elevation.py       # 約 5 秒
+python plot_slides.py         # A、C、B 的投影片圖，output/slides/（約 10 秒）
+```
+
+A 的時間是在約 10 個核心同時運算下測得。與備份比較：`diff -r <備份>/model_compare output/model_compare`，沒有輸出就是完全相同；
+套件版本或電腦不同時，數值末位和 PNG 可能略有差異。
+
+### 檔案
+
+```
+輸入（影像、opdb 資料、輸出結果和簡報都不在 git 裡，見 .gitignore）
+  MCSimage/Home_past/*.fits      A、C、B：50 張影像
+  opdb/home_spots/               A、C：52 張沒有 FITS 的影像的光點，由 fetch_home_spots.py 產生
+  MCSimage/ThroughFocus/*.fits   B：10 張不同焦距的影像
+  opdb/                          B：從 opdb 匯出的 CSV
+mcs_local/                     從 summit 複製的座標轉換與匹配程式，不要修改演算法
+  __init__.py                  停用 extra_distortion2（見「畸變修正」）
+  data/                        boresight.yaml、fiducial 位置、畸變係數
+
+共用
+  frames.py                    列出並讀取 A、C 的影像（FITS 或 opdb 光點）；事件日期
+  fetch_home_spots.py          從 opdb 取沒有 FITS 的影像的光點（只需一次）
+A
+  analyze_history.py           步驟 1；也提供模型與擬合函式
+  compare_models.py            步驟 2
+  match_fiducials.py           被 import：執行 summit 的匹配
+  scan_center.py               被 import：移動影像中心
+  diagnose_transform.py        被 import：scan_center.py 需要
+C
+  compare_pixels.py            每張影像的大小，直接由 pixel 位置量
+  subtract_pixels.py           兩張影像的 pixel 位置直接相減
+切換時間與 M2
+  scan_states.py               由 opdb 約 3000 個 visit 找出切換時間，並檢查 M2 的影響
+B
+  compare_psf.py               從像素量 PSF
+  fetch_elevation.py           從 opdb 取 fiducial 光點（只需一次）；也提供查詢 opdb 的函式
+  fit_elevation.py             每張影像各自擬合，求隨仰角的變化
+  plot_slides.py               投影片用的圖（A、C、B）
+```
+
+`match_fiducials.py`、`scan_center.py`、`diagnose_transform.py` 不必手動執行，但不能刪。
+
+## A. 模型比較
+
+### 兩個模型
 
 | | 參數 | 說明 |
 |---|---|---|
@@ -49,34 +160,130 @@
 
 e1、e2 是 x、y 的**線性**（一階）項，不是高階畸變。模型中唯一的高階項是 scale2（位移正比於 r^3）。
 
-## 需要的檔案
+### 步驟 1 做什麼
 
-```
-MCSimage/Home_past/*.fits      輸入（A、B、C）：50 張影像
-MCSimage/ThroughFocus/*.fits   輸入（B）：10 張不同焦距的影像
-opdb/                          輸入（B）：從 opdb 匯出的 CSV
-opdb/home_spots/              輸入（A、C）：25 張沒有 FITS 的影像的光點，由 fetch_home_spots.py 產生
-mcs_local/                  從 summit 複製的座標轉換與匹配程式，不要修改演算法
-  __init__.py               停用 extra_distortion2（見「畸變修正」）
-  data/                     boresight.yaml、fiducial 位置、畸變係數
-analyze_history.py          步驟 1；也提供模型與擬合函式
-compare_models.py           步驟 2
-frames.py                   被 import：列出並讀取 A、C 的影像（FITS 或 opdb 光點）
-fetch_home_spots.py             A、C：從 opdb 取沒有 FITS 的影像的光點（只需一次）
-match_fiducials.py          被 import：執行 summit 的匹配
-scan_center.py              被 import：移動影像中心
-diagnose_transform.py       被 import：scan_center.py 需要
-compare_psf.py              B：從像素量 PSF
-fetch_elevation.py          B：從 opdb 取 fiducial 光點（只需一次）
-fit_elevation.py            B：每張影像各自擬合，求隨仰角的變化
-plot_slides.py              B：畫圖
-compare_pixels.py           C：直接由 pixel 位置量尺度變化
-subtract_pixels.py          C：跳動前後各一張影像，pixel 位置直接相減
-```
+1. 用 summit 的三輪匹配程序，把光點對應到 fiducial。
+2. 重複「匹配 → 擬合中心」，直到中心移動 < 0.1 pixel 且匹配不變。從三個起點各做一次，檢查是否收斂到同一處。
+   若從 `boresight.yaml` 的中心匹配失敗，就依整個畫面的平移修正起點，再試一次（碰撞前的影像多半需要）。
+3. 排除 fiducial 93、94，取所有成功影像都有的 fiducial，共 60 個。
 
-`match_fiducials.py`、`scan_center.py`、`diagnose_transform.py` 不必手動執行，但不能刪。
+輸出在 `output/history/`，步驟 2 會讀取 `centers.csv`、`fiducials.csv`、`common_fiducials.txt`。
+`failed.csv` 是匹配失敗的影像。
 
-## 畸變修正：extra_distortion 與 extra_distortion2
+### 步驟 2 做什麼
+
+1. 從光點重新匹配，用同樣的 60 個 fiducial 擬合兩個模型。
+2. 交叉驗證：依方位角把 fiducial 分成三個 120 度扇區，每次留一區不用，以另外兩區擬合後預測它。
+3. 與步驟 1 的結果核對，印在畫面上。
+
+正常的畫面輸出：
+
+- `not matched: PFSC07950200 PFSC07973200 PFSC07977300 PFSC08310200 PFSC11965800 PFSC12071800`：這 6 張匹配失敗，其餘 96 張成功。
+  它們都缺少個別 fiducial 的光點；C 仍可使用
+- `largest difference from centers.csv`：都接近 0（約 1e-5 以下）
+- `different spots: 0`
+
+### 輸出：output/model_compare/
+
+隨日期變化的圖（A 的 1 至 3、C 的 1）都標出碰撞（虛線）和維修期間（灰色區塊）；日期在 `frames.py`。
+
+| 檔案 | 內容 |
+|---|---|
+| `1_model1_scale.png` | 模型 1 的 dscale、scale2，以及 r = 208 mm 處的 scale |
+| `2_error.png` | 上：擬合殘差；下：交叉驗證誤差 |
+| `3_model2_parameters.png` | 兩個模型的 scale，以及 e1、e2 |
+| `4_residuals.png` | 四張影像的殘差向量圖 |
+| `5_image_center.png` | 模型 1 的影像中心 cx、cy 隨日期，以及在偵測器上的位置 |
+| `results.csv` | 每張影像一列 |
+| `residuals.csv` | 每張影像、每個 fiducial 一列的殘差 |
+
+`results.csv` 的欄位，`m1_`、`m2_` 代表模型 1、2：
+
+| 欄位 | 意義 |
+|---|---|
+| `r_mm` | sqrt(Σr^4 / Σr^2) = 208 mm，計算 `scale` 的半徑 |
+| `m*_scale` | 1 + dscale + scale2 r_mm^2 |
+| `m*_cx`, `m*_cy` | 影像中心 [pixel] |
+| `m2_e1`, `m2_e2` | 無單位；乘 1e6 為 ppm |
+| `m*_*_err` | 1 sigma；相鄰的 fiducial 合併計算，因為殘差相關 |
+| `m*_rms_um` | 擬合殘差 [um] |
+| `m*_unused_um` | 交叉驗證誤差 [um] |
+
+### A 的結果
+
+各期間的平均。scale 以 (scale - 1) 的 ppm 表示；「較好」是模型 2 的交叉驗證誤差小於模型 1 的影像數。
+
+| 期間 | 張數 | scale 模型 1 | scale 模型 2 | 交叉驗證 模型 1 / 2 [um] | 模型 2 較好 | e1 [ppm] | e2 [ppm] |
+|---|---|---|---|---|---|---|---|
+| **2021-09（大）** | 5 | 3110 | 3111 | 36 / 47 | 0 | -62 | -7 |
+| 2021-11 至 2022-09（小） | 12 | 6154 | 6157 | 45 / 57 | 1 | -20 | -57 |
+| **2022-11-15（大）** | 1 | 3171 | 3177 | 61 / 53 | 1 | -110 | -104 |
+| 2022-11-16、17（小） | 2 | 6201 | 6202 | 32 / 51 | 0 | -14 | -34 |
+| **2022-11-18（大）** | 1 | 3190 | 3194 | 57 / 52 | 1 | -134 | -69 |
+| 2022-11-21（小） | 1 | 6166 | 6168 | 38 / 47 | 0 | -49 | -62 |
+| **2022-12-16（大）** | 1 | 3201 | 3201 | 53 / 57 | 0 | -137 | +53 |
+| **2023-04 至 07，碰撞前（大）** | 12 | 3216 | 3218 | 48 / 51 | 4 | -98 | -11 |
+| 碰撞後、維修前（不含 PFSC10449200） | 17 | 6198 | 6200 | 38 / 52 | 1 | +5 | -64 |
+| 維修期間 | 2 | 6165 | 6166 | 48 / 69 | 0 | -26 | -23 |
+| 維修後至 2024-06 | 5 | 6147 | 6147 | 36 / 52 | 0 | -32 | +13 |
+| 2024-08 至 2025-07 | 10 | 6073 | 6075 | 68 / 56 | 7 | -180 | +41 |
+| 2025-09 至 2026-07 | 10 | 6149 | 6149 | 41 / 48 | 3 | -75 | +27 |
+| **跳動後（大）** | 3 | 3060 | 3061 | 90 / 52 | 3 | -256 | +76 |
+| 尺度回復後（小） | 13 | 6054 | 6056 | 54 / 57 | 3 | -135 | -13 |
+
+- **兩個狀態**：「大」的各段平均在 3060 至 3216 ppm，「小」在 6054 至 6201 ppm，每次都回到這兩個範圍，沒有中間值。
+- **碰撞前後**：+2982 ppm（模型 1、2 相同）。
+- **2026 年的跳動**（跳動後減去維修後至跳動前）：-3058（模型 1）、-3058 ppm（模型 2）。
+- **尺度回復**（回復後減去跳動後）：+2994（模型 1）、+2995 ppm（模型 2）。比維修後至跳動前的平均（6118）低約 64 ppm。
+- 跳動後的 scale 接近碰撞前（2023 年），只低約 155 ppm；但影像中心沒有回到碰撞前的位置（(4453, 2887) 與 (4436, 2857) pixel）。
+- **兩個模型的 scale 相同**：每張影像的差別都在 8 ppm 以內。
+- **模型 2 不是一律較好**：95 張（不含 PFSC10449200）中只有 24 張的交叉驗證誤差較小，主要在 2024-08 至 2025-07 和跳動後。
+- 2024-08 至 2025-07 大致就是左側 fiducial 偏移的時期（見「已知問題」），這時的 e1 至少有一部分是在吸收 fiducial 的偏移。
+  跳動時 e1 的改變則有 C 的 cobra 支持。
+- 維修前後 scale 只差約 -80 ppm，而且 C 的 cobra 看不到（差約 -20 ppm），所以主要是 fiducial 本身的移動。
+  影像中心 cy 則在 2024-01-15 至 01-17 之間由約 2870 移到 2843 pixel。
+- PFSC10449200（2023-12-30）拍攝時 M2 歸零（檔頭 `M2-POS3` 是 0.02 mm，前後兩張約 4.1 mm），畫面移動 (-37, +71) pixel，
+  scale 是 5928，比同期低約 270 ppm。這是當時的機構位置，不是相機的變化，所以不列入上表。
+- `M2-POS3` 在 2026 年跳動前後是 4.77 與 4.79 mm，不能解釋跳動。
+- PFSC10508100（2024-01-17，維修期間）的殘差約 55 um，是其他影像的兩倍，判讀時不要倚重。
+
+### 影像中心的變化
+
+影像中心 (cx, cy) 是模型 1 擬合出的畸變中心 [pixel]，每張的誤差約 1 至 3 pixel。同時列出 C 直接量到的 cobra 圖案中央位置
+（`output/pixels/results.csv` 的 `field_x_pix`、`field_y_pix`）。平均不含 PFSC10449200（M2 歸零，整個畫面移動 (-37, +71) pixel）。
+
+| 期間 | 狀態 | A：cx, cy | C：cobra 圖案中央 x, y |
+|---|---|---|---|
+| 2021-09 | 大 | 4469, 2879 | 4465, 2872 |
+| 2021-11 | 小 | 4447, 2871 | 4443, 2864 |
+| 2022-05 至 09 | 小 | 4464, 2873 | 4461, 2869 |
+| 2022-11-15 | 大 | 4455, 2882 | 4453, 2875 |
+| 2022-11-16、17 | 小 | 4463, 2876 | 4458, 2870 |
+| 2022-11-18 | 大 | 4455, 2883 | 4451, 2876 |
+| 2022-11-20、21 | 小 | 4462, 2876 | 4459, 2869 |
+| 2022-12-16 | 大 | 4455, 2887 | 4451, 2879 |
+| 2023-04 至 07 | 大 | 4453, 2887 | 4448, 2880 |
+| 碰撞後、維修前 | 小 | 4447, 2873 | 4444, 2869 |
+| 維修中，2024-01-15 | 小 | 4448, 2871 | 4445, 2867 |
+| 維修中，2024-01-17 | 小 | 4445, 2844 | 4444, 2840 |
+| 維修後至跳動前 | 小 | 4444, 2852 | 4440, 2843 |
+| 跳動後 | 大 | 4436, 2857 | 4434, 2844 |
+| 尺度回復後 | 小 | 4441, 2856 | 4439, 2844 |
+
+- **兩種量法一致**：畸變中心跟著整個畫面一起移動，兩者的差大致固定（平均 +3, +7 pixel，標準差 2, 4 pixel）。
+- **維修**：2024-01-15 至 01-17 之間，y 移動約 -27 pixel，是最大的一次，之後沒有回來。opdb 的紀錄中，2024-01-15 17:19 至 17:27（HST）
+  正在調整 MCS 的傾斜（tilt adjustment）。同一期間 cobra 量到的尺度沒有明顯改變。
+- **2022-11 的切換**：「大」時的影像中心比「小」時偏 (-7, +7) pixel，每次切換都來回。
+- **2026 年**：跳動時移動 (-8, +6) pixel，C 是 (-6, +1)；回復時 (+4, -1)，C 是 (+5, 0)。只有 x 方向明顯來回。
+- 其他切換前後相隔數週以上，影像中心本來就會慢慢移動，不能把差別都算在切換上。例如 2021-09 至 11 是 (-22, -7) pixel，方向與 2022-11 不同。
+- 2024-08 至 2025-07 和跳動後，cy 比 C 多偏幾個 pixel，和左側 fiducial 偏移及 e1 有關，這時以 C 為準。
+
+### 判讀時注意
+
+- 模型 2 多兩個參數，`rms_um` 一定不會比較大，不能單憑它判斷模型 2 較好。要看 `unused_um`，以及 e1、e2 相對於誤差的大小。
+- 比較不同日期時用 `scale`，不要只看 `dscale`。dscale 是外推到 r = 0 的值，會和 scale2 互相補償。
+
+### 畸變修正：extra_distortion 與 extra_distortion2
 
 summit 的 `mcs_pfi` 轉換最後有兩個修正，都在 `mcs_local/DistortionCoefficients.py`：
 
@@ -106,149 +313,7 @@ summit 的 `mcs_pfi` 轉換最後有兩個修正，都在 `mcs_local/DistortionC
 
 本研究的 home 影像仰角都約 90°，所以它只剩固定的平移，會被擬合的 x0、y0 吸收，不影響尺度。
 
-## 環境
-
-Python 3.14.7，numpy 2.5.5、scipy 1.18.1、pandas 3.1.2、matplotlib 3.11.2、astropy 8.0.3，另需 PyYAML。
-除了 `fetch_elevation.py` 和 `fetch_home_spots.py`，不需要網路或資料庫。
-
-## A. 重複模型比較
-
-在專案根目錄執行，順序不能對調：
-
-```bash
-# 0. 重跑會覆蓋舊結果，先備份
-cp -R output output_backup
-
-# 沒有 opdb/home_spots/ 時才需要：由 opdb 取光點（唯讀，經由 ssh）
-python fetch_home_spots.py
-
-# 1. 匹配 fiducial、找影像中心、選出共同的 fiducial（約 100 秒）
-python analyze_history.py
-
-# 2. 擬合兩個模型、交叉驗證、畫圖（約 110 秒）
-python compare_models.py
-
-# 3. 與備份比較；沒有輸出就是完全相同
-diff -r output_backup/model_compare output/model_compare
-```
-
-時間是在約 10 個核心同時運算下測得。套件版本或電腦不同時，數值末位和 PNG 可能略有差異。
-
-### 步驟 1 做什麼
-
-1. 用 summit 的三輪匹配程序，把光點對應到 fiducial。
-2. 重複「匹配 → 擬合中心」，直到中心移動 < 0.1 pixel 且匹配不變。從三個起點各做一次，檢查是否收斂到同一處。
-   若從 `boresight.yaml` 的中心匹配失敗，就依整個畫面的平移修正起點，再試一次（碰撞前 11 張和 PFSC10449200 需要）。
-3. 排除 fiducial 93、94，取所有成功影像都有的 fiducial，共 61 個。
-
-輸出在 `output/history/`，步驟 2 會讀取 `centers.csv`、`fiducials.csv`、`common_fiducials.txt`。
-`failed.csv` 是匹配失敗的影像。
-
-### 步驟 2 做什麼
-
-1. 從光點重新匹配，用同樣的 61 個 fiducial 擬合兩個模型。
-2. 交叉驗證：依方位角把 fiducial 分成三個 120 度扇區，每次留一區不用，以另外兩區擬合後預測它。
-3. 與步驟 1 的結果核對，印在畫面上。
-
-正常的畫面輸出：
-
-- `not matched: PFSC11965800 PFSC12071800`：這兩張匹配失敗，其餘 73 張成功
-- `largest difference from centers.csv`：都接近 0（約 1e-5 以下）
-- `different spots: 0`
-
-## 結果：output/model_compare/
-
-隨日期變化的圖（A 的 1 至 3、C 的 1）都標出碰撞（虛線）和維修期間（灰色區塊）；日期在 `frames.py`。
-
-| 檔案 | 內容 |
-|---|---|
-| `1_model1_scale.png` | 模型 1 的 dscale、scale2，以及 r = 208 mm 處的 scale |
-| `2_error.png` | 上：擬合殘差；下：交叉驗證誤差 |
-| `3_model2_parameters.png` | 兩個模型的 scale，以及 e1、e2 |
-| `4_residuals.png` | 四張影像的殘差向量圖 |
-| `results.csv` | 每張影像一列 |
-| `residuals.csv` | 每張影像、每個 fiducial 一列的殘差 |
-
-`results.csv` 的欄位，`m1_`、`m2_` 代表模型 1、2：
-
-| 欄位 | 意義 |
-|---|---|
-| `r_mm` | sqrt(Σr^4 / Σr^2) = 208 mm，計算 `scale` 的半徑 |
-| `m*_scale` | 1 + dscale + scale2 r_mm^2 |
-| `m*_cx`, `m*_cy` | 影像中心 [pixel] |
-| `m2_e1`, `m2_e2` | 無單位；乘 1e6 為 ppm |
-| `m*_*_err` | 1 sigma；相鄰的 fiducial 合併計算，因為殘差相關 |
-| `m*_rms_um` | 擬合殘差 [um] |
-| `m*_unused_um` | 交叉驗證誤差 [um] |
-
-### 75 張影像的結果
-
-各期間的平均。scale 以 (scale - 1) 的 ppm 表示；「較好」是模型 2 的交叉驗證誤差小於模型 1 的影像數。
-
-| 期間 | 張數 | scale 模型 1 | scale 模型 2 | 交叉驗證 模型 1 / 2 [um] | 模型 2 較好 | e1 [ppm] | e2 [ppm] |
-|---|---|---|---|---|---|---|---|
-| **碰撞前** | 12 | 3222 | 3222 | 52 / 50 | 8 | -106 | -9 |
-| 碰撞後、維修前（不含 PFSC10449200） | 17 | 6203 | 6206 | 39 / 53 | 1 | -4 | -62 |
-| 維修期間 | 2 | 6170 | 6171 | 50 / 68 | 0 | -33 | -22 |
-| 維修後至 2024-06 | 5 | 6152 | 6152 | 38 / 52 | 0 | -40 | +13 |
-| 2024-08 至 2025-07 | 10 | 6080 | 6079 | 73 / 56 | 9 | -188 | +45 |
-| 2025-09 至 2026-07 | 10 | 6154 | 6153 | 44 / 48 | 4 | -82 | +26 |
-| **跳動後** | 3 | 3066 | 3065 | 92 / 53 | 3 | -264 | +77 |
-| **尺度回復後** | 13 | 6060 | 6061 | 58 / 57 | 3 | -143 | -10 |
-
-- **碰撞前後**：+2982 ppm（模型 1）、+2983 ppm（模型 2）。
-- **2026 年的跳動**（跳動後減去維修後至跳動前）：-3058（模型 1）、-3058 ppm（模型 2）。
-- **尺度回復**（回復後減去跳動後）：+2994（模型 1）、+2996 ppm（模型 2）。比維修後至跳動前的平均（6124）低約 64 ppm。
-- 跳動後的 scale 接近碰撞前，只低約 155 ppm；但影像中心沒有回到碰撞前的位置（(4452, 2887) 與 (4436, 2857) pixel）。
-- **兩個模型的 scale 相同**：每張影像的差別都在 7 ppm 以內。
-- **模型 2 不是一律較好**：72 張（不含 PFSC10449200）中有 28 張的交叉驗證誤差較小，主要在碰撞前、2024-08 至 2025-07 和跳動後。
-- 2024-08 至 2025-07 大致就是左側 fiducial 偏移的時期（見「已知問題」），這時的 e1 至少有一部分是在吸收 fiducial 的偏移。
-  跳動時 e1 的改變則有 C 的 cobra 支持。
-- 維修前後 scale 只差約 -80 ppm，而且 C 的 cobra 看不到（差約 -20 ppm），所以主要是 fiducial 本身的移動。
-  影像中心 cy 則在 2024-01-15 至 01-17 之間由 2871 移到 2844 pixel。
-- PFSC10449200（2023-12-30）拍攝時 M2 歸零（檔頭 `M2-POS3` 是 0.02 mm，前後兩張約 4.1 mm），畫面移動 (-37, +71) pixel，
-  scale 是 5932，比同期低約 270 ppm。這是當時的機構位置，不是相機的變化，所以不列入上表。
-- `M2-POS3` 在 2026 年跳動前後是 4.77 與 4.79 mm，不能解釋跳動。
-- PFSC10508100（2024-01-17，維修期間）的殘差約 55 um，是其他影像的兩倍，判讀時不要倚重。
-
-## 判讀時注意
-
-- 模型 2 多兩個參數，`rms_um` 一定不會比較大，不能單憑它判斷模型 2 較好。要看 `unused_um`，以及 e1、e2 相對於誤差的大小。
-- 比較不同日期時用 `scale`，不要只看 `dscale`。dscale 是外推到 r = 0 的值，會和 scale2 互相補償。
-
-## 換成其他影像
-
-把 FITS 放進 `MCSimage/Home_past/`（或改 `fetch_home_spots.py` 的 `FRAMES`），重跑兩個步驟。共同的 fiducial 會重新選，數量可能改變，
-所以**舊影像的數值也會跟著變**。`4_residuals.png` 顯示的影像由 `compare_models.py` 的 `SHOW` 指定。
-
-## B. PSF 與仰角
-
-在專案根目錄依序執行；後面的步驟會讀前面的結果：
-
-```bash
-python compare_psf.py       # 約 10 秒，輸出在 output/psf/
-python fit_elevation.py     # 約 5 秒，輸出在 output/elevation/
-python plot_slides.py       # 約 3 秒，十張圖在 output/slides/
-```
-
-`fit_elevation.py` 需要 `opdb/elevation_frames.csv` 和 `opdb/elevation_spots.csv.gz`。沒有時先執行 `fetch_elevation.py`：
-它經由 ssh 唯讀查詢 opdb，需要連線權限，並需要先有 `opdb/mcs_exposure.csv` 和 `opdb/mcs_pfi_transformation.csv`
-（opdb 中同名資料表的匯出檔）。
-
-| 圖 | 內容 |
-|---|---|
-| `psf_shape.png` | 五個視場區域的平均 PSF，跳動前後 |
-| `psf_flux_size.png` | 光點流量隨日期、PSF 大小隨溫度的變化 |
-| `pixel_movement.png` | 跳動前後光點的 pixel 移動（需要先跑 C 的 `compare_pixels.py`） |
-| `two_images.png` | 跳動前後各一張影像的 pixel 位置相減（需要先跑 C 的 `subtract_pixels.py`） |
-| `history_model1.png`, `history_model2.png`, `history_pixels.png` | A、C 的時間圖（全部 75 張）的投影片版本 |
-| `image_pairs.png` | 跨越碰撞、跳動、回復和對照的兩張影像相減，畫在同一張圖 |
-| `elevation_scale.png` | 各仰角的尺度下降量，以及尺度隨仰角的變化 |
-| `elevation_xy.png` | 影像中心位置隨仰角的變化 |
-
-`output/elevation/` 的 scale 是影像尺度（ppm），正負號與圖和 `dscale`（mm per pixel）相反。
-
-## 已知問題：不穩定的 fiducial
+### 已知問題：不穩定的 fiducial
 
 2024-08 至 2025-06 以及 2026-10-31，左側（x < -90 mm）的 fiducial 往 -x 偏，附近的 cobra 卻幾乎不動：
 
@@ -264,11 +329,14 @@ python plot_slides.py       # 約 3 秒，十張圖在 output/slides/
 - 但偏移期的 fiducial 尺度平均偏低約 72 ppm，判讀幾十 ppm 的變化時要小心。
 - 這些數字來自已刪除的 cobra 分析，程式在 git 的 commit `526b42e`（`compare_cobras.py`、`check_fiducials.py`）。
 
+### 換成其他影像
+
+把 FITS 放進 `MCSimage/Home_past/`（或改 `fetch_home_spots.py` 的 `FRAMES`），重跑兩個步驟。共同的 fiducial 會重新選，數量可能改變，
+所以**舊影像的數值也會跟著變**。`4_residuals.png` 顯示的影像由 `compare_models.py` 的 `SHOW` 指定。
+
 ## C. 只用 pixel 位置量尺度變化
 
-```bash
-python compare_pixels.py    # 約 3 秒，輸出在 output/pixels/
-```
+### 每張影像的大小：compare_pixels.py
 
 以各光點在全部影像的 pixel 位置中位數為基準，對每張影像擬合「平移 + 旋轉 + 單一縮放」，fiducial 與 cobra 分開做。
 不轉成 mm，也不用畸變模型。有些影像的相機轉了約 0.3 度，所以取中位數前先去掉平移和旋轉（不動縮放）；
@@ -278,30 +346,35 @@ python compare_pixels.py    # 約 3 秒，輸出在 output/pixels/
 |---|---|
 | `1_scale_pixels.png` | 影像大小的變化隨日期 |
 | `2_movement_pixels.png` | 跳動前後每個光點的移動，以及向外移動量與距離的關係 |
-| `results.csv`, `spots.csv` | 每張影像、每個光點的數值 |
+| `results.csv`, `spots.csv` | 每張影像（大小、`field_x_pix`、`field_y_pix`）、每個光點的數值 |
 
 - 正值代表影像在偵測器上變大，也就是 mm per pixel 變小，**正負號與 A 相反**。
-- 0 是碰撞後至跳動前 47 張的平均：
+
+### C 的結果
+
+0 是碰撞後至跳動前 47 張的平均。
 
 | | fiducial [ppm] | cobra [ppm] |
 |---|---|---|
-| 碰撞前（12 張） | +2783 | +2786 |
-| 跳動後（3 張） | +2942 | +2852 |
-| 尺度回復後（13 張） | +96 | +33 |
+| 2021-09（5 張，大） | +2883 | +2883 |
+| 2021-11 至 2022-09（15 張，小） | -15 | +14 |
+| 2022-11-15（1 張，大） | +2826 | +2825 |
+| 2022-11-16、17（2 張，小） | -57 | -46 |
+| 2022-11-18（1 張，大） | +2812 | +2826 |
+| 2022-11-20、21（2 張，小） | -24 | -36 |
+| 2022-12-16（1 張，大） | +2802 | +2818 |
+| 2023-04 至 07，碰撞前（12 張，大） | +2783 | +2786 |
+| 跳動後（3 張，大） | +2944 | +2852 |
+| 尺度回復後（13 張，小） | +97 | +32 |
 
 - 也就是碰撞前後影像縮小約 2800 ppm，2026 年跳動時放大約 2900 ppm，12 月回復時又縮小約 2800 ppm。
 - PFSC10449200（M2 歸零，見 A）的 cobra 是 +270 ppm；它包含在平均內，影響約 6 ppm。
 - 維修前後沒有明顯的尺度變化：cobra 的平均由 +7（不含 PFSC10449200）變為 -15 ppm。
 - 數值比 A 小約 5%，因為鏡頭畸變是固定的。
-- 簡報用的圖由 `plot_slides.py` 產生。
 
-### 只用兩張影像直接相減
+### 兩張影像直接相減：subtract_pixels.py
 
 最直接的證據：跳動前後各選一張，同一個光點的 pixel 位置直接相減，不扣除平移、旋轉或縮放。
-
-```bash
-python subtract_pixels.py   # 約 3 秒，需要先跑 A 的步驟 1
-```
 
 選的是跳動前最後一張（2026-07-24，PFSC14774400）和跳動後第一張（2026-09-01，PFSC14830100），
 仰角都是 89.95°，主鏡溫度 7.1 與 6.7 °C。對照組是跳動前的兩張（2026-07-08 與 07-24）。
@@ -316,5 +389,61 @@ python subtract_pixels.py   # 約 3 秒，需要先跑 A 的步驟 1
 
 - x、y 的斜率差為 -157 ppm，與 A 中 e1 同時改變約 -150 ppm 一致（pixel 的 x 軸對應 PFI 的 y 軸，
   而這裡是影像大小、A 是 mm per pixel，兩次變號抵消）。
+- 2021 至 2022 年的六次變化也各取一對影像相減，另加兩對狀態相同的對照（`4_early_pairs.png`、`early_pairs_fit.csv`）：
+
+| | 尺度變化 [ppm] | 平均平移 x, y [pixel] |
+|---|---|---|
+| 2021-09-26 → 11-22，大 → 小（相機轉了 0.25 度） | -2897 ± 4 | -21.8, -8.4 |
+| 2022-09-26 → 11-15，小 → 大 | +2719 ± 8 | -2.8, +5.8 |
+| 2022-11-15 → 11-16，大 → 小 | -2863 ± 9 | +5.3, -4.5 |
+| 2022-11-17 → 11-18，小 → 大 | +2872 ± 8 | -8.0, +6.9 |
+| 2022-11-18 → 11-20，大 → 小 | -2905 ± 5 | +8.2, -7.9 |
+| 2022-11-21 → 12-16，小 → 大（相機轉了 -0.29 度） | +2803 ± 6 | -6.8, +8.3 |
+| 對照：2022-11-15 → 11-18，都是大 | 0 ± 6 | -2.0, +0.9 |
+| 對照：2022-11-16 → 11-20，都是小 | -42 ± 5 | +0.8, -2.5 |
+
+- 2022-11 的三次，畫面每次平移約 7 至 11 pixel，方向隨大小相反，再切換時大致移回。尺度與位置都回到原值，像是同一個東西在兩個固定位置之間切換；這是推測，還沒有證實。
 - `3_two_images.png` 是圖，`two_images.csv` 是每個光點的相減結果，`two_images_fit.csv` 是斜率。
 - 配對後位置偏離 4 sigma 以上的光點（移動過的 cobra）不參加擬合，跨越跳動的只有 3 個。
+
+## 切換時間與 M2：scan_states.py
+
+每個 visit 取一張影像，只用 fiducial 量影像大小，任何仰角和旋轉角都可以（觀測中 cobra 會移動，所以不用）。
+仰角、M2 和畸變會造成幾百 ppm 的差別，足以分辨相差約 2900 ppm 的兩個狀態，但不適合更細的比較。
+
+| 檔案 | 內容 |
+|---|---|
+| `states.png` | 影像大小隨日期；下半部放大 2022-11 的三次切換 |
+| `m2.png` | 上：影像大小與 M2 位置的關係；下：M2 位置隨日期 |
+| `visits.csv` | 每個 visit 的影像大小、`m2_pos3` |
+| `changes.csv` | 每次切換前後的影像 |
+
+### M2 的影響
+
+M2 位置是 opdb `tel_status` 的 `m2_pos3` [mm]，只比較仰角 > 89.5 度、visit 期間 M2 沒有移動的影像。
+
+- M2 每移動 +1 mm，影像縮小約 55 ppm（「小」）或 44 ppm（「大」）。要造成 2900 ppm，M2 需要移動約 50 mm。
+- 但兩個狀態的 M2 位置範圍相同（各段中位數 2.4 至 5.6 mm），同一個 M2 位置有兩種影像大小，所以**切換不是 M2 造成的**。
+- 2025-03-19 整晚的影像比「小」再小 3280 ppm，因為 M2 停在 +59.7 mm，不是第三種狀態。
+- 2022-05-17 18:45 至 22:30 的影像比同樣 M2 位置時小約 300 ppm，原因不明，但遠小於兩個狀態的差。
+
+## B. PSF 與仰角
+
+`fit_elevation.py` 需要 `opdb/elevation_frames.csv` 和 `opdb/elevation_spots.csv.gz`。沒有時先執行 `fetch_elevation.py`：
+它經由 ssh 唯讀查詢 opdb，需要連線權限，並需要先有 `opdb/mcs_exposure.csv` 和 `opdb/mcs_pfi_transformation.csv`
+（opdb 中同名資料表的匯出檔）。
+
+| 圖 | 內容 |
+|---|---|
+| `psf_shape.png` | 五個視場區域的平均 PSF，跳動前後 |
+| `psf_flux_size.png` | 光點流量隨日期、PSF 大小隨溫度的變化 |
+| `pixel_movement.png` | 跳動前後光點的 pixel 移動（需要先跑 C 的 `compare_pixels.py`） |
+| `two_images.png` | 跳動前後各一張影像的 pixel 位置相減（需要先跑 C 的 `subtract_pixels.py`） |
+| `history_model1.png`, `history_model2.png`, `history_pixels.png` | A、C 的時間圖（全部影像）的投影片版本 |
+| `history_center.png` | 影像中心（A）與 cobra 圖案中央（C）的位置變化 |
+| `states.png`, `m2.png` | 切換時間、影像大小與 M2 的關係（需要 `scan_states.py`） |
+| `image_pairs.png` | 跨越碰撞、跳動、回復和對照的兩張影像相減，畫在同一張圖 |
+| `elevation_scale.png` | 各仰角的尺度下降量，以及尺度隨仰角的變化 |
+| `elevation_xy.png` | 影像中心位置隨仰角的變化 |
+
+`output/elevation/` 的 scale 是影像尺度（ppm），正負號與圖和 `dscale`（mm per pixel）相反。

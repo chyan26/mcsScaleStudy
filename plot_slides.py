@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Figures of the PSF, pixel and elevation slides, from the results of compare_psf.py, compare_pixels.py,
-subtract_pixels.py and fit_elevation.py.
+subtract_pixels.py, scan_states.py and fit_elevation.py.
 
     python plot_slides.py        -> output/slides/*.png
 
@@ -144,7 +144,7 @@ def history(name, panels, size, legend_cols=4):
 
 
 def all_dates():
-    """The scale over all 75 images. Needs output/model_compare/ and output/pixels/."""
+    """The scale over all images. Needs output/model_compare/ and output/pixels/."""
     blue, orange = P["high 2"][0], P["2026 low"][0]
     T = pd.read_csv("output/model_compare/results.csv")
     T = T[T.state == "ok"]
@@ -159,6 +159,58 @@ def all_dates():
     Z = R[(R.date > "2023-12-04") & (R.date < cp.JUMP)]
     s = lambda R: [(R.date, R.fid_ppm, R.fid_err, blue, "o", "fiducials"), (R.date, R.cob_ppm, R.cob_err, orange, "s", "cobras")]
     history("history_pixels.png", [("All images", "image size [ppm]", s(R), True), ("Collision to scale drop only, finer scale", "image size [ppm]", s(Z), True)], (7.3, 5.6))
+
+
+def center():
+    """Image centre of model 1 and position of the spot pattern, change in pixel. Needs output/model_compare/ and output/pixels/."""
+    A = pd.read_csv("output/model_compare/results.csv")
+    A = A[A.state == "ok"]
+    T = pd.read_csv("output/pixels/results.csv").merge(A[["file", "m1_cx", "m1_cy", "m1_cx_err", "m1_cy_err"]], on="file", how="left")
+    T = T[T.file != "PFSC10449200"]             # M2 at zero, picture shifted by (-37, +71) pixel
+    zero = T[(T.date > "2024-02-01") & (T.date < cp.JUMP)].mean(numeric_only=True)       # repair to scale drop
+    blue, orange = P["high 2"][0], P["2026 low"][0]
+    history("history_center.png", [(f"{u}, change from the mean between the repair and the scale drop", "[pixel]",
+                                    [(T.date, T[f"field_{u}_pix"] - zero[f"field_{u}_pix"], None, orange, "s", "middle of the cobra pattern (raw pixels)"),
+                                     (T.date, T[f"m1_c{u}"] - zero[f"m1_c{u}"], T[f"m1_c{u}_err"], blue, "o", "image center (model 1)")], True) for u in "xy"], (7.3, 5.6), 2)
+
+
+def states():
+    """The two scale states against date, and image size against M2. Needs output/states/ from scan_states.py."""
+    T = pd.read_csv("output/states/visits.csv", parse_dates=["date_ut"])
+    T = T[T.ok]
+    T["large"] = T.scale_ppm > 1500
+    look = ((False, P["high 2"][0], "small image"), (True, P["2026 low"][0], "large image"))
+
+    fig, ax = plt.subplots(2, 1, figsize=(7.3, 5.6), layout="constrained")
+    for big, c, lab in look:
+        q = T[(T.large == big) & (T.scale_ppm > -2000)]
+        ax[0].plot(q.date_ut, q.scale_ppm, "o", color=c, ms=5, mec="w", mew=.5, label=lab)
+        q = q[q.date_ut.between("2022-11-15", "2022-11-22")]
+        ax[1].plot(q.date_ut, q.scale_ppm, "o", color=c, ms=5, mec="w", mew=.5)
+    mark_events(ax[0])
+    ax[0].set_title("All visits, 2021-09 to 2026-12")
+    ax[1].set_title("2022-11-15 to 21 (UT), enlarged")
+    ax[1].xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%m-%d"))
+    for a in ax:
+        a.axhline(0, color=INK, lw=.8)
+        a.set_ylabel("image size [ppm]")
+    fig.legend(*ax[0].get_legend_handles_labels(), loc="outside lower center", ncols=4, columnspacing=1.2, handletextpad=.4)
+    fig.savefig(OUT / "states.png")
+
+    z = T[(T.altitude > 89.5) & T.m2_pos3.notna()]
+    fig, ax = plt.subplots(figsize=(7.3, 5.4), layout="constrained")
+    for big, c, lab in look:
+        q = z[z.large == big]
+        k = q.m2_pos3.between(-12, 12)
+        fit = np.polyfit(q.m2_pos3[k], q.scale_ppm[k], 1)
+        e = np.array([-10, 11 if big else 61])
+        ax.plot(e, np.polyval(fit, e), color=INK, lw=1.2)
+        ax.plot(q.m2_pos3, q.scale_ppm, "o", color=c, ms=6, mec="w", mew=.5, label=f"{lab}: {fit[0]:.0f} ppm per mm".replace("-", "−"))
+    q = z[z.m2_pos3 > 12]
+    ax.annotate("2025-03-19\nM2 at 59.7 mm all night", (q.m2_pos3.mean(), q.scale_ppm.mean()), xytext=(-14, 0), textcoords="offset points", ha="right", va="center")
+    ax.set(xlabel="M2 position, m2_pos3 [mm]", ylabel="image size [ppm]", ylim=(-3900, 3800), title="Elevation above 89.5°")
+    ax.legend(loc="upper right")
+    fig.savefig(OUT / "m2.png")
 
 
 def image_pairs():
@@ -228,6 +280,8 @@ if __name__ == "__main__":
     pixel_movement()
     all_dates()
     image_pairs()
+    center()
+    states()
     two_images()
     elevation(T, Q)
     k = np.cos(np.radians(30)) - np.cos(np.radians(75))

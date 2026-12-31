@@ -7,6 +7,8 @@ BEFORE and AFTER are the last image before the jump and the first one after it. 
 done for CONTROL and BEFORE, two images before the jump. The same spot is found in both images by its pixel position.
 If only the scale changes, dx is a straight line against x and dy against y, both with slope = scale change.
 COLLISION is the same across the 2023-12-04 collision, RETURN across the return of the scale in 2026-12.
+EARLY are image pairs of 2021 and 2022 (spots from opdb): across each of the six changes before the collision, and two pairs
+without a change. They are only in early_pairs_fit.csv and 4_early_pairs.png.
 A shift moves the lines up or down; it does not change the slope.
 Output: output/pixels/  3_two_images.png, two_images.csv (every spot), two_images_fit.csv
 """
@@ -23,6 +25,10 @@ from frames import find_file
 CONTROL, BEFORE, AFTER = "PFSC14502400", "PFSC14774400", "PFSC14830100"     # 2026-07-08, 07-24, 09-01
 COLLISION = "PFSC09759800", "PFSC10343600"      # 2023-07-23 (spots from opdb), 2023-12-22
 RETURN = "PFSC15265100", "PFSC15781300"         # 2026-10-31, 2026-12-18 (spots from opdb)
+EARLY = [("PFSC06873700", "PFSC07040900", "large to small"), ("PFSC08029900", "PFSC08194800", "small to large"),
+         ("PFSC08194800", "PFSC08218700", "large to small"), ("PFSC08243900", "PFSC08274500", "small to large"),
+         ("PFSC08274500", "PFSC08310200", "large to small"), ("PFSC08312100", "PFSC08412700", "small to large"),
+         ("PFSC08194800", "PFSC08274500", "both large"), ("PFSC08218700", "PFSC08310200", "both small")]
 AMP = 50                    # arrows in the map are this many times longer
 
 
@@ -81,6 +87,21 @@ def main():
     fig.savefig(OUT / "3_two_images.png", dpi=100)
     plt.close(fig)
     print(R.round(2).T.to_string(header=False))
+
+    early = [subtract(a, b, fid) + (what,) for a, b, what in EARLY]
+    E = pd.DataFrame([r | dict(change=what) for _, r, _, what in early])
+    E.round(4).to_csv(OUT / "early_pairs_fit.csv", index=False)
+    fig, axes = plt.subplots(2, 4, figsize=(19, 9), layout="constrained", sharex=True, sharey=True)
+    for ax, (T, r, _, what) in zip(axes.flat, early):
+        T = T[T.used]
+        colour = {"large to small": BLUE, "small to large": ORANGE}.get(what, "#7d7c76")
+        ax.quiver(T.x_pix, T.y_pix, T.dx_pix - r["mean_dx_pix"], T.dy_pix - r["mean_dy_pix"], color=colour, width=.0015, **kw)
+        ax.set(aspect="equal", xlim=(900, 7800), ylim=(-100, 6000))
+        style(ax, "y [pixel]", f"{r['days']}, {what}\n{r['scale_ppm']:+.0f} ppm, mean shift ({r['mean_dx_pix']:+.1f}, {r['mean_dy_pix']:+.1f}) pixel")
+    fig.suptitle(f"Movement of the spots, mean shift removed, arrows {AMP} times longer", fontsize=13)
+    fig.savefig(OUT / "4_early_pairs.png", dpi=90)
+    plt.close(fig)
+    print(E[["days", "change", "n_used", "mean_dx_pix", "mean_dy_pix", "slope_x_ppm", "slope_y_ppm", "scale_ppm", "scale_err_ppm", "rotation_deg"]].round(2).to_string())
 
 
 if __name__ == "__main__":
