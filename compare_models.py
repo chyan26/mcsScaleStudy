@@ -185,7 +185,7 @@ def main():
     T.to_csv(OUT / "results.csv", index=False)
     R = pd.concat([r[1] for r in res if r[1] is not None])
     R.to_csv(OUT / "residuals.csv", index=False)
-    print("not matched:", *T.file[T.state != "ok"])
+    print("not used:", *T.file[T.state != "ok"])
     T = T[T.state == "ok"].reset_index(drop=True)
     figures(T, R)
     center_figure(T)

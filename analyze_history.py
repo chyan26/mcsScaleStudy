@@ -6,8 +6,10 @@
 Every image gets its own image centre. Starting from the centre in
 boresight.yaml, repeat {three-pass matching with the current centre -> fit the centre}
 until the centre moves < 0.1 pixel and the matched fiducials stay the same. This is done
-from three different starting centres (moved with the whole picture if the first start fails). extra_distortion2 is never used (mcs_local/__init__.py). Then the
-fiducials matched in every image (without 93, 94) are used to fit every image again:
+from three different starting centres (moved with the whole picture if the first start fails). extra_distortion2 is never used (mcs_local/__init__.py).
+An image is used only if the first start and at least one other start converge, and all starts that converge give the same
+fiducials and the same centre (< 0.1 pixel). A start that matches too few fiducials is not a disagreement. The others are in failed.csv.
+The fiducials matched in every image (without 93, 94) are used to fit every image again:
   model 1: x0, y0, theta, dscale, scale2, centre x, centre y
   model 2: model 1 + x/y scale difference + non-orthogonality
 Results: centers.csv, fiducials.csv, common_fiducials.txt, failed.csv in output/history/.
@@ -127,11 +129,18 @@ def one_image(path, shifted=False):
                 return info | dict(state=state), None, None, None
             keep = (t, f, g)
     t, f, g = keep
+    done = [r for r in runs if r["state"] == "ok"]
+    spread = np.ptp([[r["x"], r["y"]] for r in done], axis=0).max() if done else np.nan
+    problem = ("first start: " + runs[0]["state"] if runs[0]["state"] != "ok" else "only one start converges" if len(done) < 2 else
+               "different fiducials from different starts" if len({r["ids"] for r in done}) > 1 else
+               f"centres differ by {spread:.2f} pixel" if spread > .1 else None)
+    if problem:
+        return info | dict(state=problem), None, None, None
     xy = np.array([[r["x"], r["y"]] for r in runs])
     good = f[(f.flag.astype(int) & 3) == 0]
     info.update(start_shifted=shifted, yaml_x=base[0], yaml_y=base[1], iter_x=xy[0, 0], iter_y=xy[0, 1],
                 state=" / ".join(r["state"] for r in runs), n_iter=runs[0]["it"], grid_edge=edge,
-                start_spread=np.nanmax(np.ptp(xy, axis=0)), same_ids=len({r["ids"] for r in runs if r["ids"]}) == 1,
+                start_spread=spread, starts_converged=len(done),
                 n_matched=int(((good["mask"] & 4) > 0).sum()),
                 not_matched=" ".join(map(str, good.id[(good["mask"] & 4) == 0])))
     return info, t, good.assign(file=path.stem), set(g.id)
@@ -163,12 +172,12 @@ def centers(files):
     T = pd.DataFrame([i | r for (i, *_), r in zip(res, rows)])
     T.to_csv(OUT / "centers.csv", index=False)
     failed.to_csv(OUT / "failed.csv", index=False)
-    print("Not matched by the original procedure:\n" + failed.to_string(index=False) + "\n")
+    print("Not used:\n" + failed.to_string(index=False) + "\n")
     pd.concat([g for _, _, g, _ in res])[["file", "id", "flag", "fx", "fy", "px", "py", "dist", "mask"]].to_csv(
         OUT / "fiducials.csv", index=False)
     (OUT / "common_fiducials.txt").write_text(" ".join(map(str, sorted(common))) + "\n")
     pd.set_option("display.width", 250, "display.max_columns", 50)
-    print(T[["file", "date", "n_spots", "n_matched", "not_matched", "state", "n_iter", "grid_edge", "start_spread", "same_ids"]].round(3).to_string())
+    print(T[["file", "date", "n_spots", "n_matched", "not_matched", "state", "n_iter", "grid_edge", "start_spread", "starts_converged"]].round(3).to_string())
     print(f"\n{len(common)} common fiducials")
     print(T[["file", "iter_x", "iter_y", "m1_cx", "m1_cx_err", "m1_cy", "m1_cy_err", "m1_rms_um", "m2_cx", "m2_cx_err",
              "m2_cy", "m2_cy_err", "m2_rms_um"]].round(1).to_string())

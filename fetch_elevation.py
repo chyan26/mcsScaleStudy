@@ -13,8 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
+# "2026 low" ends with the last image known to be in that state (2026-11-26 06:29 HST); the scale returned before 2026-12-17 19:02
 PERIODS = {"2023 low": ("2023-03-01", "2023-11-01"), "high 1": ("2023-12-01", "2025-08-01"),
-           "high 2": ("2025-08-01", "2026-08-01"), "2026 low": ("2026-08-15", "2026-12-05"),
+           "high 2": ("2025-08-01", "2026-08-01"), "2026 low": ("2026-08-15", "2026-11-26 12:00"),
            "returned": ("2026-12-10", "2027-01-01")}
 BINS = [28, 35, 45, 55, 65, 75, 88, 91]
 
@@ -32,6 +33,7 @@ def main():
     e = pd.read_csv("opdb/mcs_exposure.csv", parse_dates=["taken_at"], low_memory=False)
     t = pd.read_csv("opdb/mcs_pfi_transformation.csv")
     e = e.merge(t[t.dscale.notna()][["mcs_frame_id"]], on="mcs_frame_id")
+    e = e[e.mcs_camera_id == 0]             # the Canon camera
     e["period"] = ""
     for k, (a, b) in PERIODS.items():
         e.loc[(e.taken_at >= a) & (e.taken_at < b), "period"] = k

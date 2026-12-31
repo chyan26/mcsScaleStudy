@@ -84,11 +84,12 @@ def slope(d, c, rng, n=1000):
     d = d[d.groupby("night").altitude.transform(np.ptp) > 10]
     x = np.cos(np.radians(d.altitude))
     dx, dy = x - x.groupby(d.night).transform("mean"), d[c] - d.groupby("night")[c].transform("mean")
-    for _ in range(3):
+    for _ in range(3):                      # drop outliers
         b = (dx * dy).sum() / (dx**2).sum()
         e = dy - b * dx
         k = abs(e) < 5 * 1.4826 * np.median(abs(e))
         dx, dy = dx[k], dy[k]
+    b = (dx * dy).sum() / (dx**2).sum()     # from the same frames as the interval and the scatter
     g = pd.DataFrame(dict(n=d.night.loc[dx.index], a=dx * dy, b=dx**2)).groupby("n").sum().to_numpy()
     s = g[rng.integers(0, len(g), (n, len(g)))].sum(1)
     return b, *np.percentile(s[:, 0] / s[:, 1], [2.5, 97.5]), 1.4826 * np.median(abs(dy - b * dx)), len(dx), len(g)

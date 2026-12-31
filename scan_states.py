@@ -4,6 +4,9 @@
     python scan_states.py       (4 minutes; reads opdb, read-only, through ssh; after analyze_history.py)
 
 One frame per visit of the Canon camera (camera number 0; it is not recorded for 2021-09), at most 700 visits per part.
+Every spot is used by one fiducial at most (mutual nearest neighbours). Where opdb has the fiducial matching of the visit
+(fiducial_fiber_match, from 2023-07 on), only fiducials for which it names the same spot are used (source = "confirmed"); earlier visits
+have positions only (source = "position"). check() compares both ways, and the early home images with output/history/fiducials.csv.
 Only fiducials are used, because cobras move during observations: the fiducial pattern of the reference image is turned by
 the rotator angle, its shift is found from all spot differences, then shift, rotation and one scale are fitted.
 Elevation, M2 and turned lens distortion change the result by a few 100 ppm: enough to tell the states (3000 ppm apart),
@@ -38,8 +41,16 @@ def visits(part):
     return e.iloc[np.unique(np.linspace(0, len(e) - 1, 700).astype(int))]
 
 
+def matched(ids):
+    """Fiducial and spot numbers from the matching stored in opdb; bit 4 of match_mask = matched in the last pass."""
+    v = ",".join(f"({i})" for i in ids)
+    return sql("set enable_hashjoin=off; set enable_mergejoin=off; set enable_seqscan=off; copy (select v.v mcs_frame_id, f.fiducial_fiber_id id, "
+               f"f.spot_id from (values {v}) v(v) join fiducial_fiber_match f on f.pfs_visit_id = v.v/100 and f.iteration = v.v%100 "
+               "where f.spot_id > 0 and (f.match_mask & 4) > 0) to stdout csv header;")
+
+
 def spots(ids):
-    return sql("copy (select mcs_frame_id, mcs_center_x_pix x, mcs_center_y_pix y from mcs_data where mcs_frame_id in "
+    return sql("copy (select mcs_frame_id, spot_id, mcs_center_x_pix x, mcs_center_y_pix y from mcs_data where mcs_frame_id in "
                f"({','.join(map(str, ids))}) and spot_id > 0) to stdout csv header;").dropna()
 
 
@@ -57,8 +68,9 @@ def similarity(a, b):
 
 
 def scale(job):
-    """Frame, fiducials used, scale [ppm] against the reference image, rms [pixel], shift of the picture centre [pixel]."""
-    frame, z, rot, ref = job
+    """Fit of one frame. ppm is the scale against the reference image, rms and the shift of the picture centre are in pixels.
+    pos_*: all fiducials found by position. The other values: only fiducials confirmed by opdb, if it has the matching."""
+    frame, z, spot, rot, ref, ids, known = job
     tree = cKDTree(np.c_[z.real, z.imag])
     r = CENTRE + (ref - CENTRE) * np.exp(-1j * np.radians(rot))
     d = np.concatenate([z[j] - q for q, j in zip(r, tree.query_ball_point(np.c_[r.real, r.imag], 200)) if j] or [np.zeros(0, complex)])
@@ -66,29 +78,71 @@ def scale(job):
     H = H[:-1, :-1] + H[1:, :-1] + H[:-1, 1:] + H[1:, 1:]
     i, j = np.unravel_index(H.argmax(), H.shape)
     q = r + ex[i + 1] + 1j * ey[j + 1]
+    out = dict(mcs_frame_id=frame, source="position" if known is None else "confirmed", n_fid=0)
     for radius in (16, 8, 4):
         e, j = tree.query(np.c_[q.real, q.imag])
-        k = e < radius
+        back = cKDTree(np.c_[q.real, q.imag]).query(np.c_[z[j].real, z[j].imag])[1]
+        k = (e < radius) & (back == np.arange(len(q)))          # one spot, one fiducial
         if k.sum() < 15:
-            return frame, 0, *[np.nan] * 4
+            return out
         c, m, n, rms = similarity(r[k], z[j[k]])
         q = c + m * r
+    assert len(set(j[k])) == k.sum()
+    out |= dict(pos_n=int(n), pos_ppm=(abs(m) - 1) * 1e6)
+    if known is not None:
+        named = np.array([known.get(i, -1) for i in ids])
+        same = named == spot[j]
+        out |= dict(n_both=int((k & (named > 0)).sum()), n_wrong=int((k & (named > 0) & ~same).sum()), n_unnamed=int((k & (named < 0)).sum()))
+        k &= same
+        if k.sum() < 15:
+            return out
+        c, m, n, rms = similarity(r[k], z[j[k]])
     s = c + m * CENTRE - CENTRE
-    return frame, int(n), (abs(m) - 1) * 1e6, rms, s.real, s.imag
+    return out | dict(n_fid=int(n), scale_ppm=(abs(m) - 1) * 1e6, rms_pix=rms, dx_pix=s.real, dy_pix=s.imag)
+
+
+def check(T, jobs):
+    """How reliable is a fiducial found by position only?"""
+    c = T[(T.source == "confirmed") & T.ok]
+    print(f"confirmed visits: {len(c)}; fiducials found by position and named by opdb {c.n_both.sum():.0f}, of them another spot {c.n_wrong.sum():.0f}, "
+          f"not named by opdb {c.n_unnamed.sum():.0f}")
+    d = (c.pos_ppm - c.scale_ppm).abs()
+    print(f"scale by position minus confirmed: median |d| {d.median():.1f}, 99% {d.quantile(.99):.1f}, largest {d.max():.1f} ppm; "
+          f"other state in {((c.pos_ppm > LIMIT) != (c.scale_ppm > LIMIT)).sum()} visits")
+    f = pd.read_csv("output/history/fiducials.csv")
+    f = f[f.px.notna() & ((f["mask"] & 4) > 0) & (f.file < "PFSC09")]
+    n = bad = files = 0
+    for name, g in f.groupby("file"):
+        job = jobs.get(int(name[4:]))
+        if job is not None:
+            z, spot = job
+            tree = cKDTree(np.c_[z.real, z.imag])
+            known = dict(zip(g.id, spot[tree.query(g[["px", "py"]])[1]]))
+            r = scale((0, z, spot, 0, *REFERENCE, known))
+            n, bad, files = n + r["n_both"], bad + r["n_wrong"], files + 1
+    print(f"home images of 2021 and 2022 matched by the summit procedure: {files} images, {n} fiducials, of them another spot {bad}")
+
+
+def reference():
+    f = pd.read_csv("output/history/fiducials.csv")
+    f = f[(f.file == REF) & f.px.notna() & ~f.id.isin([93, 94])]
+    return (f.px + 1j * f.py).to_numpy(), f.id.to_numpy()
+
+
+REFERENCE = reference()
 
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    f = pd.read_csv("output/history/fiducials.csv")
-    f = f[(f.file == REF) & f.px.notna() & ~f.id.isin([93, 94])]
-    ref = (f.px + 1j * f.py).to_numpy()
     with ThreadPoolExecutor(4) as pool:
         V = pd.concat(pool.map(visits, PARTS)).set_index("mcs_frame_id")
         ids = V.index.tolist()
         S = pd.concat(pool.map(spots, [ids[i:i + 80] for i in range(0, len(ids), 80)]))
+        M = pd.concat(pool.map(matched, [ids[i:i + 150] for i in range(0, len(ids), 150)]))
+    M = {i: dict(zip(g.id, g.spot_id)) for i, g in M.groupby("mcs_frame_id") if len(g) >= 15}
+    S = {i: ((g.x + 1j * g.y).to_numpy(), g.spot_id.to_numpy()) for i, g in S.groupby("mcs_frame_id") if len(g) > 300}
     with ProcessPoolExecutor(6) as pool:
-        jobs = [(i, (g.x + 1j * g.y).to_numpy(), V.insrot[i], ref) for i, g in S.groupby("mcs_frame_id") if len(g) > 300]
-        T = pd.DataFrame(pool.map(scale, jobs, chunksize=16), columns=["mcs_frame_id", "n_fid", "scale_ppm", "rms_pix", "dx_pix", "dy_pix"])
+        T = pd.DataFrame(pool.map(scale, [(i, *S[i], V.insrot[i], *REFERENCE, M.get(i)) for i in S], chunksize=16))
     T = V.join(T.set_index("mcs_frame_id")).reset_index()
     T["visit"] = T.mcs_frame_id // 100
     M = sql("copy (select pfs_visit_id visit, min(m2_pos3) m2_pos3, max(m2_pos3) m2_max from tel_status where pfs_visit_id in "
@@ -98,8 +152,9 @@ def main():
     T["ok"] = (T.n_fid > 40) & (T.rms_pix < 1.5)
     T["date_ut"] = pd.to_datetime(T.taken_at, format="mixed") + pd.Timedelta("10h")
     T = T.sort_values("date_ut")
+    check(T, S)
     T.to_csv(OUT / "visits.csv", index=False, float_format="%.4f")
-    print(len(T), "visits,", T.ok.sum(), "measured")
+    print(len(T), "visits,", T.ok.sum(), "measured:", T[T.ok].source.value_counts().to_dict())
     report()
 
 
