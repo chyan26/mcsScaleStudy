@@ -1,12 +1,12 @@
 #!/usr/bin/env python
 """Change of the MCS image over time, from fiducials. Local files only.
 
-    python analyze_history.py [MCSimage/Home_past/*.fits]
+    python analyze_history.py [files]      (default: all images listed by frames.py)
 
 Every image gets its own image centre. Starting from the centre in
 boresight.yaml, repeat {three-pass matching with the current centre -> fit the centre}
 until the centre moves < 0.1 pixel and the matched fiducials stay the same. This is done
-from three different starting centres. extra_distortion2 is never used (mcs_local/__init__.py). Then the
+from three different starting centres (moved with the whole picture if the first start fails). extra_distortion2 is never used (mcs_local/__init__.py). Then the
 fiducials matched in every image (without 93, 94) are used to fit every image again:
   model 1: x0, y0, theta, dscale, scale2, centre x, centre y
   model 2: model 1 + x/y scale difference + non-orthogonality
@@ -21,9 +21,9 @@ from pathlib import Path
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 import numpy as np
 import pandas as pd
-from astropy.io import fits
 from scipy.optimize import least_squares
 
+import frames
 import match_fiducials as mf
 import scan_center as sc
 from mcs_local.transform import PfiTransform
@@ -31,6 +31,7 @@ from mcs_local.transform import PfiTransform
 OUT = Path("output/history")
 EXCLUDE = [93, 94]
 STARTS = [(0, 0), (10, 10), (-10, -10)]     # offsets from the boresight.yaml centre [pixel]
+REF = "PFSC13206800"        # only for view_shift
 GRID = np.arange(-100, 101, 10.)
 
 
@@ -82,14 +83,21 @@ def grid_minimum(t, g):
     return (t.mcs_boresight_x_pix + DX[k], t.mcs_boresight_y_pix + DY[k]), edge
 
 
-def one_image(path):
-    with fits.open(path) as h:
-        a = h[0].header
-        info = dict(file=path.stem, date=f"{a['DATE-OBS']} {a['UT-STR'][:8]}", altitude=a["ALTITUDE"],
-                    m2off3=a["W_M2OFF3"], mirror_temp=a["W_MCM1T"], n_spots=len(h["SPOTS"].data))
+def view_shift(a):
+    """Shift of the whole picture on the detector from the reference image [pixel]: mean position of all spots."""
+    b = frames.read(frames.find_file(REF))
+    return np.array([np.nanmean(a[k]) - np.nanmean(b[k]) for k in "xy"])
+
+
+def one_image(path, shifted=False):
+    """If the matching fails from the boresight.yaml centre, it is repeated once with all start centres moved by view_shift:
+    before the collision (and in PFSC10449200) the picture was elsewhere on the detector."""
+    a = frames.read(path)
+    shift = view_shift(a) if shifted else np.zeros(2)
+    info = {k: a[k] for k in ("file", "date", "altitude", "m2off3", "mirror_temp")} | dict(n_spots=len(a["x"]))
     runs, edge = [], None
     for s, start in enumerate(STARTS):
-        off, ids, state = np.array(start, float), None, "not converged"
+        off, ids, state = shift + start, None, "not converged"
         for it in range(1, 16):
             try:
                 t, f = sc.three_pass(path, *off)
@@ -113,13 +121,15 @@ def one_image(path):
         runs.append(dict(state=state, it=it, x=base[0] + off[0], y=base[1] + off[1], ids=ids) if ids
                     else dict(state=state, it=it, x=np.nan, y=np.nan, ids=()))
         if s == 0:
-            if not ids:     # the unmodified procedure fails on this image: report, do not force it
+            if not ids and not shifted:
+                return one_image(path, shifted=True)
+            if not ids:     # fails from both starts: report, do not force it
                 return info | dict(state=state), None, None, None
             keep = (t, f, g)
     t, f, g = keep
     xy = np.array([[r["x"], r["y"]] for r in runs])
     good = f[(f.flag.astype(int) & 3) == 0]
-    info.update(yaml_x=base[0], yaml_y=base[1], iter_x=xy[0, 0], iter_y=xy[0, 1],
+    info.update(start_shifted=shifted, yaml_x=base[0], yaml_y=base[1], iter_x=xy[0, 0], iter_y=xy[0, 1],
                 state=" / ".join(r["state"] for r in runs), n_iter=runs[0]["it"], grid_edge=edge,
                 start_spread=np.nanmax(np.ptp(xy, axis=0)), same_ids=len({r["ids"] for r in runs if r["ids"]}) == 1,
                 n_matched=int(((good["mask"] & 4) > 0).sum()),
@@ -182,7 +192,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", type=Path, nargs="*")
     a = ap.parse_args()
-    centers(a.files or sorted(Path("MCSimage/Home_past").glob("*.fits")))
+    centers(a.files or frames.image_files())
 
 
 if __name__ == "__main__":

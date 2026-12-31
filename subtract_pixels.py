@@ -6,6 +6,7 @@
 BEFORE and AFTER are the last image before the jump and the first one after it. For comparison the same subtraction is
 done for CONTROL and BEFORE, two images before the jump. The same spot is found in both images by its pixel position.
 If only the scale changes, dx is a straight line against x and dy against y, both with slope = scale change.
+COLLISION is the same across the 2023-12-04 collision, RETURN across the return of the scale in 2026-12.
 A shift moves the lines up or down; it does not change the slope.
 Output: output/pixels/  3_two_images.png, two_images.csv (every spot), two_images_fit.csv
 """
@@ -15,18 +16,21 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from compare_models import BLUE, FOLDER, INK, ORANGE, style
-from compare_pixels import OUT, load, match, similarity
+from compare_models import BLUE, INK, ORANGE, style
+from compare_pixels import OUT, find, load, similarity
+from frames import find_file
 
 CONTROL, BEFORE, AFTER = "PFSC14502400", "PFSC14774400", "PFSC14830100"     # 2026-07-08, 07-24, 09-01
+COLLISION = "PFSC09759800", "PFSC10343600"      # 2023-07-23 (spots from opdb), 2023-12-22
+RETURN = "PFSC15265100", "PFSC15781300"         # 2026-10-31, 2026-12-18 (spots from opdb)
 AMP = 50                    # arrows in the map are this many times longer
 
 
 def subtract(first, second, fid):
     """Position in the second image minus the first, for every spot found in both [pixel]."""
-    a, b = (load(FOLDER / f"{f}.fits") for f in (first, second))
+    a, b = (load(find_file(f)) for f in (first, second))
     za = a["px"] + 1j * a["py"]
-    zb = match(za, b["px"] + 1j * b["py"])
+    zb = find(za, b["px"] + 1j * b["py"])
     f = fid[(fid.file == first) & (fid.dist < .5)]
     is_fid = np.isin(za, (f.px + 1j * f.py).to_numpy())
     d = zb - za
@@ -45,14 +49,14 @@ def subtract(first, second, fid):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     fid = pd.read_csv("output/history/fiducials.csv")
-    pairs = [subtract(BEFORE, AFTER, fid), subtract(CONTROL, BEFORE, fid)]
+    pairs = [subtract(BEFORE, AFTER, fid), subtract(CONTROL, BEFORE, fid), subtract(*COLLISION, fid), subtract(*RETURN, fid)]
     pd.concat([T for T, *_ in pairs]).round(4).to_csv(OUT / "two_images.csv", index=False)
     R = pd.DataFrame([r for _, r, _ in pairs])
     R.round(4).to_csv(OUT / "two_images_fit.csv", index=False)
 
-    fig, axes = plt.subplots(2, 3, figsize=(16.5, 10.4), width_ratios=[1.15, 1, 1], layout="constrained")
+    fig, axes = plt.subplots(4, 3, figsize=(16.5, 20.5), width_ratios=[1.15, 1, 1], layout="constrained")
     kinds = (("cobra", ORANGE, "s", 2.5), ("fiducial", BLUE, "o", 6))
-    for ax, (T, r, lines), what in zip(axes, pairs, ("across the jump", "both before the jump")):
+    for ax, (T, r, lines), what in zip(axes, pairs, ("across the jump", "both before the jump", "across the collision", "across the return")):
         T = T[T.used]
         kw = dict(angles="xy", scale_units="xy", scale=1 / AMP)
         for kind, c, _, size in kinds:
@@ -70,8 +74,8 @@ def main():
             a.plot(e, np.polyval(line, e), color=INK, lw=1.4, label=f"slope {line[0] * 1e6:+.0f} ppm")
             a.axhline(0, color=INK, lw=.6, ls=":")
             a.set_xlabel(f"{u} [pixel]")
-            a.set_ylim(-17, 13)                    # the same in all panels
-            a.legend(frameon=False, loc="lower right")
+            a.set_ylim(-18, 13)                    # the same in all panels
+            a.legend(frameon=False, loc="lower right" if line[0] > -1e-3 else "upper right")
             style(a, f"d{u} [pixel]", f"d{u} against {u}")
     fig.suptitle("Pixel position in the second image minus the first; no shift, rotation or scale removed", fontsize=13)
     fig.savefig(OUT / "3_two_images.png", dpi=100)

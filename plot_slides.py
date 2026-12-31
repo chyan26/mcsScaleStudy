@@ -107,7 +107,7 @@ def pixel_movement():
     T, R = pd.read_csv("output/pixels/spots.csv"), pd.read_csv("output/pixels/results.csv")
     c, f = T[T.kind == "cobra"], T[T.kind == "fiducial"]
     x0, y0 = c.x_pix.mean(), c.y_pix.mean()
-    slope = R.cob_ppm[R.date > cp.JUMP].mean() * 1e-6
+    slope = R.cob_ppm[(R.date > cp.JUMP) & (R.date < "2026-12-10")].mean() * 1e-6
     blue, orange = P["high 2"][0], P["2026 low"][0]
     fig, ax = plt.subplots(1, 2, figsize=(12.1, 4.35), width_ratios=[1, 1.15], layout="constrained")
     kw = dict(angles="xy", scale_units="xy", scale=1 / 50)
@@ -132,7 +132,7 @@ def two_images():
     T, R = pd.read_csv("output/pixels/two_images.csv"), pd.read_csv("output/pixels/two_images_fit.csv")
     T = T[T.used]
     blue, orange, grey = P["high 2"][0], P["2026 low"][0], "#9a9a94"
-    jump, control = (T[T["first"] == f] for f in R["first"])
+    jump, control = (T[T["first"] == f] for f in R["first"][:2])
     c, f = jump[jump.kind == "cobra"], jump[jump.kind == "fiducial"]
     fig, ax = plt.subplots(1, 3, figsize=(12.1, 4.35), width_ratios=[1.12, 1, 1], layout="constrained")
     kw = dict(angles="xy", scale_units="xy", scale=1 / 50)

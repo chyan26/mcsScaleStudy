@@ -19,8 +19,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yaml
-from astropy.io import fits
 
+import frames
 from mcs_local import CoordTransp, DistortionCoefficients, transform
 from mcs_local.butler import DATA, Butler
 from mcs_local.McsCmd import McsCmd
@@ -55,11 +55,8 @@ class LocalMcsCmd(McsCmd):
 
 def read_frame(path):
     """Spots as the actor stores them in mcs_data, plus altitude and insrot."""
-    with fits.open(path) as hdul:
-        hdr = hdul[0].header
-        altitude, insrot = float(hdr["ALTITUDE"]), float(hdr["INSROT"])
-        x = hdul["SPOTS"].data["x"].astype(float)
-        y = hdul["SPOTS"].data["y"].astype(float)
+    a = frames.read(path)
+    altitude, insrot, x, y = a["altitude"], a["insrot"], a["x"], a["y"]
     # McsCmd._writeCentroids: spot_id counts from 1, and a spot_id = -1 row of NaN is appended.
     spots = pd.DataFrame({"spot_id": np.append(np.arange(len(x)) + 1, -1),
                           "mcs_center_x_pix": np.append(x, np.nan),

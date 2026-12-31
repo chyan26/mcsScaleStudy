@@ -17,22 +17,21 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from astropy.io import fits
 from scipy.spatial import cKDTree
 
-from compare_models import BLUE, FOLDER, INK, ORANGE, style
+import frames
+from compare_models import BLUE, INK, ORANGE, mark_events, style
 
 OUT = Path("output/pixels")
-JUMP = "2026-08-15"
 REF = "PFSC13206800"        # only the first version of the reference
 warnings.filterwarnings("ignore", "All-NaN slice")      # a few spots are absent from all images after the jump
 CELL = 700                  # spots in cells of this size count as one for the errors [pixel]
 
 
 def load(path):
-    with fits.open(path) as h:
-        a, s = h[0].header, h["SPOTS"].data
-        return dict(file=path.stem, date=f"{a['DATE-OBS']} {a['UT-STR'][:8]}", px=s["x"].astype(float), py=s["y"].astype(float))
+    a = frames.read(path)
+    ok = np.isfinite(a["x"]) & np.isfinite(a["y"])      # a few images have a spot without a position
+    return dict(file=a["file"], date=a["date"], px=a["x"][ok], py=a["y"][ok])
 
 
 def similarity(a, b, rigid=False):
@@ -69,11 +68,32 @@ def match(ref, z):
     return found
 
 
+def find(ref, z):
+    """match() from several start shifts, because in some images the view is shifted by up to 80 pixel; the one with
+    the most spots is kept. A shift by one cobra spacing gives far fewer spots: the fiducials break the regular pattern."""
+    pts, t = np.c_[z.real, z.imag], np.c_[ref.real, ref.imag]
+    d = np.concatenate([pts[j] - t[i] for i, j in enumerate(cKDTree(pts).query_ball_point(t, 150)) if j])
+    H, ex, ey = np.histogram2d(*d.T, bins=np.arange(-150, 151, 6))
+    i, j = np.unravel_index(H.argmax(), H.shape)
+    mid = lambda v: (v.min(0) + v.max(0)) / 2
+    best, n = None, -1
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for s in (0, complex(ex[i] + 3, ey[j] + 3), complex(*(mid(pts) - mid(t))), complex(*(np.median(pts, 0) - np.median(t, 0)))):
+            try:
+                r = match(ref, z - s) + s
+            except ValueError:          # nothing matched from this start
+                continue
+            if np.isfinite(r).sum() > n:
+                best, n = r, np.isfinite(r).sum()
+    return best
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    ims = sorted((load(p) for p in FOLDER.glob("*.fits")), key=lambda i: i["date"])
+    ims = sorted((load(p) for p in frames.image_files()), key=lambda i: i["date"])
     ref = next(i["px"] + 1j * i["py"] for i in ims if i["file"] == REF)
-    Z = np.stack([match(ref, i["px"] + 1j * i["py"]) for i in ims])
+    Z = np.stack([find(ref, i["px"] + 1j * i["py"]) for i in ims])
     keep = np.isfinite(Z).sum(0) >= len(ims) - 5
     Z, ref = Z[:, keep], ref[keep]
 
@@ -98,8 +118,16 @@ def main():
         S = np.stack(S)
         ref = med(S)
 
-    pre = np.array([i["date"] < JUMP for i in ims])
+    date = np.array([i["date"] for i in ims])
+    early, late = date < frames.COLLISION, date > frames.RETURN
+    post = (date > frames.JUMP) & ~late
+    pre = (date > frames.COLLISION) & (date < frames.JUMP)             # zero of the ppm values: between the collision and the jump
     T = pd.DataFrame(dict(file=[i["file"] for i in ims], date=[i["date"] for i in ims]))
+    scatter = []
+    for z in Z:
+        c, m, *_ = similarity(ref, z)
+        scatter.append(np.nanmedian(abs(z - c - m * ref)))
+    T["scatter_pix"] = scatter          # median distance of the spots from a similarity fit
     for name, k in (("fid", fid), ("cob", cob)):
         r = [similarity(ref[k], z[k]) for z in Z]
         s = np.array([abs(v[1]) for v in r])
@@ -111,7 +139,7 @@ def main():
     T.to_csv(OUT / "results.csv", index=False)
 
     # movement of every spot across the jump, only shift and rotation removed
-    move = med(S[~pre]) - med(S[pre])
+    move = med(S[post]) - med(S[pre])
     centre = np.nanmean(ref[cob])
     u = ref - centre
     out = (move * u.conj()).real / abs(u)
@@ -121,15 +149,16 @@ def main():
     when = pd.to_datetime(T.date)
     fig = plt.figure(figsize=(13, 9), layout="constrained")
     gs = fig.add_gridspec(2, 1)
-    for i, ti in enumerate(("All images", "Before the jump (zoom)")):
+    for i, ti in enumerate(("All images", "Between the collision and the jump (zoom)")):
         ax = fig.add_subplot(gs[i])
         k = pre if i else np.ones(len(T), bool)
         for name, col, mk, lab in (("fid", BLUE, "o", f"{fid.sum()} fiducials"), ("cob", ORANGE, "s", f"{cob.sum()} cobras")):
             ax.errorbar(when[k], T[f"{name}_ppm"][k], yerr=T[f"{name}_err"][k], fmt=mk, color=col, ms=7, mec="w", elinewidth=1, label=lab)
         ax.axhline(0, color=INK, lw=.8)
-        style(ax, "image size change [ppm]", ti + ", relative to the mean before the jump")
+        style(ax, "image size change [ppm]", ti + ", relative to the mean between the collision and the jump")
+        mark_events(ax)
         if not i:
-            ax.legend(frameon=False, loc="upper left")
+            ax.legend(frameon=False, loc="center")
     fig.suptitle("Size of the image on the detector, from raw pixel positions (positive = larger image = smaller mm per pixel)", fontsize=13)
     fig.savefig(OUT / "1_scale_pixels.png", dpi=100)
     plt.close(fig)
@@ -146,7 +175,7 @@ def main():
     axes[1].plot(abs(u)[cob], out[cob], "s", color=ORANGE, ms=3, label="cobras")
     axes[1].plot(abs(u)[fid], out[fid], "o", color=BLUE, ms=7, mec="w", label="fiducials")
     k = cob & np.isfinite(out)
-    slope = T.cob_ppm[~pre].mean() * 1e-6
+    slope = T.cob_ppm[post].mean() * 1e-6
     r = np.array([0, abs(u).max()])
     axes[1].plot(r, slope * r, color=INK, lw=1.2, label=f"{slope * 1e6:.0f} ppm x distance")
     axes[1].legend(frameon=False, loc="upper left")
@@ -159,8 +188,10 @@ def main():
 
     pd.set_option("display.width", 220, "display.max_columns", 30)
     print(T.round(2).drop(columns="date").assign(day=T.date.str[:10]).to_string())
-    print("mean after the jump:", T[~pre].filter(like="ppm").mean().round(0).to_dict(), "\nsd before:", T[pre].filter(like="ppm").std().round(0).to_dict())
-    print("fiducials against cobras before the jump: r =", round(T[pre][["fid_ppm", "cob_ppm"]].corr().iloc[0, 1], 2))
+    print("mean before the collision:", T[early].filter(like="ppm").mean().round(0).to_dict())
+    print("mean after the return:", T[late].filter(like="ppm").mean().round(0).to_dict())
+    print("mean after the jump:", T[post].filter(like="ppm").mean().round(0).to_dict(), "\nsd between them:", T[pre].filter(like="ppm").std().round(0).to_dict())
+    print("fiducials against cobras between them: r =", round(T[pre][["fid_ppm", "cob_ppm"]].corr().iloc[0, 1], 2))
 
 
 if __name__ == "__main__":
